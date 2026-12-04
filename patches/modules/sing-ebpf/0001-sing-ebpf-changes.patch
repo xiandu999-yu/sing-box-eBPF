@@ -60,10 +60,10 @@ index 0000000..0ef39f6
 +          if-no-files-found: error
 +          retention-days: 7
 diff --git a/api.go b/api.go
-index d01ad47..9b50f3b 100644
+index 9172ee8..995d304 100644
 --- a/api.go
 +++ b/api.go
-@@ -147,6 +147,14 @@ type SelfBypass struct {
+@@ -152,6 +152,14 @@ type SelfBypass struct {
  	core.SelfBypassHandle
  }
  
@@ -78,7 +78,7 @@ index d01ad47..9b50f3b 100644
  func NewSelfBypass() (*SelfBypass, error) {
  	backend, err := core.NewSelfBypass()
  	if err != nil {
-@@ -259,22 +267,72 @@ type CgroupConfig struct {
+@@ -264,22 +272,72 @@ type CgroupConfig struct {
  	UDPTimeout   time.Duration
  	Policy       CompiledPolicy
  	SelfBypass   *SelfBypass
@@ -160,7 +160,7 @@ index d01ad47..9b50f3b 100644
  type ProcessTrackerConfig struct {
  	EnableTCP    bool
  	EnableUDP    bool
-@@ -296,15 +354,21 @@ func AttachProcessTracker(config ProcessTrackerConfig) (*ProcessTracker, error)
+@@ -301,15 +359,21 @@ func AttachProcessTracker(config ProcessTrackerConfig) (*ProcessTracker, error)
  
  type TCConfig struct {
  	// TCP and UDP preserve their tuples in a required private listener namespace.
@@ -191,7 +191,7 @@ index d01ad47..9b50f3b 100644
  	Policy             CompiledPolicy
  	RoutingMark        uint32
  	SelfBypass         *SelfBypass
-@@ -329,6 +393,9 @@ func PrepareTC(config TCConfig) (*TCBackend, error) {
+@@ -334,6 +398,9 @@ func PrepareTC(config TCConfig) (*TCBackend, error) {
  		EnableTCP:          config.EnableTCP,
  		EnableUDP:          config.EnableUDP,
  		DeliveryInterface:  config.DeliveryInterface,
@@ -659,10 +659,10 @@ index 0000000..80d573b
 +	return key, nil
 +}
 diff --git a/internal/core/tc.go b/internal/core/tc.go
-index 78c66d6..9558273 100644
+index cb01af0..e36c207 100644
 --- a/internal/core/tc.go
 +++ b/internal/core/tc.go
-@@ -95,15 +95,22 @@ const (
+@@ -104,15 +104,22 @@ const (
  )
  
  type TCConfig struct {
@@ -694,7 +694,7 @@ index 78c66d6..9558273 100644
  	Policy             CompiledPolicy
  	RoutingMark        uint32
  	SelfBypassMap      *CiliumEBPF.Map
-@@ -176,6 +183,9 @@ type TCBackend struct {
+@@ -185,6 +192,9 @@ type TCBackend struct {
  	tcpListenerMap      bool
  	programsExposed     bool
  	control             tcControl
@@ -704,7 +704,7 @@ index 78c66d6..9558273 100644
  	controlMapFD        int
  	flowStore           tcFlowStore
  	selfMapExternal     bool
-@@ -347,6 +357,9 @@ func prepareTC(config TCConfig, forceLegacyTCP bool) (*TCBackend, error) {
+@@ -356,6 +366,9 @@ func prepareTC(config TCConfig, forceLegacyTCP bool) (*TCBackend, error) {
  		controlValue.Flags |= tcFlagSharedBypassIPv6
  	}
  	backend := &TCBackend{
@@ -714,7 +714,7 @@ index 78c66d6..9558273 100644
  		runtime:        &tcRuntime{maps: maps, mapMetadata: mapMetadataFromOverrides(mapOverrides), programs: loadedPrograms},
  		tcpListenerMap: config.EnableTCP && !legacyTCP,
  		control:        controlValue,
-@@ -1045,6 +1058,14 @@ func (b *TCBackend) SharedIngressProgram(framing TCLinkFraming) *CiliumEBPF.Prog
+@@ -1064,6 +1077,14 @@ func (b *TCBackend) SharedIngressProgram(framing TCLinkFraming) *CiliumEBPF.Prog
  func (b *TCBackend) DeliveryIngressProgramFD() int { return b.programFD(tcProgramDeliveryIngress) }
  func (b *TCBackend) IsolatedReturnProgramFD() int  { return b.programFD(tcProgramIsolatedReturn) }
  
@@ -931,19 +931,19 @@ index b24cac1..a69d50a 100644
 +
  char _license[] SEC("license") = "GPL";
 diff --git a/runtime/api.go b/runtime/api.go
-index e21cb55..339b838 100644
+index a391d53..1c28c40 100644
 --- a/runtime/api.go
 +++ b/runtime/api.go
-@@ -45,6 +45,8 @@ type TCRuntime interface {
+@@ -44,6 +44,8 @@ type TCRuntime interface {
  	Reconcile(localInterface string, sharedInterfaces []string, hostAddresses []netip.Addr) error
  	HealthCheck(localInterface string, sharedInterfaces []string, hostAddresses []netip.Addr) (bool, error)
  	RepairInfrastructure() (bool, error)
 +	// LastRepair reports which half of the previous repair pass changed.
 +	LastRepair() (routing bool, delivery bool)
  	AttachmentStateChanged(localInterface string, sharedInterfaces []string) (bool, error)
- 	AttachmentDescriptions() []string
  	AttachmentDiagnostics() []core.AttachmentInfo
-@@ -155,6 +157,10 @@ func (d *tcDataPlane) TCDiagnostics() core.TCDiagnostics {
+ 	UpdateHostAddresses(hostAddresses []netip.Addr) error
+@@ -128,6 +130,10 @@ func (d *tcDataPlane) TCDiagnostics() core.TCDiagnostics {
  		info.RoutingPriority = d.routing.priority
  		info.RoutingSlot = d.routing.slot
  	}
@@ -954,7 +954,7 @@ index e21cb55..339b838 100644
  	mode := ""
  	for _, attachment := range d.attachments {
  		if attachment.attachmentType == "" {
-@@ -180,6 +186,7 @@ func (d *tcDataPlane) TCDiagnostics() core.TCDiagnostics {
+@@ -153,6 +159,7 @@ func (d *tcDataPlane) TCDiagnostics() core.TCDiagnostics {
  		RetiredAttachmentCount: len(d.retiredAttachments),
  		RetiredDeliveryCount:   len(d.retiredDeliveries),
  		Priority:               d.priority,
@@ -962,7 +962,7 @@ index e21cb55..339b838 100644
  		RequiresRebuild:        requiresRebuild,
  	}
  }
-@@ -192,6 +199,14 @@ func (d *tcDataPlane) HealthCheck(localInterface string, sharedInterfaces []stri
+@@ -165,6 +172,14 @@ func (d *tcDataPlane) HealthCheck(localInterface string, sharedInterfaces []stri
  	return d.healthCheck(localInterface, sharedInterfaces, hostAddresses)
  }
  

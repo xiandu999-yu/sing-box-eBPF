@@ -14,29 +14,38 @@
 
 ---
 
-## 0. 基准：`b828824f` / 模块 `1b82a411`（2026-11-28，版本 `1.15.0-alpha.15`）
+## 0. 基准：`d7ba41eb` / 模块 `02254f90`（2026-12-05，版本 `1.15.0-alpha.15`）
 
 `ci/pins.env` 现在是：
 
 | 固定点 | commit | 内容 |
 | --- | --- | --- |
-| `SING_BOX_COMMIT` | `b828824f` `docs(ebpf): document inbound and build workflow` | 相对 `e74cfa22` 是上游一次大合并：Go 1.26/1.27、quic-go 0.66、tailscale 1.106.1、MASQUE、HTTP 代理重写，以及 `feat(ebpf): add inbound data plane`。版本从 `alpha.13` 升到 **`alpha.15`**。我们的 17 文件补丁零冲突 |
-| `MODULE_COMMIT` | `1b82a411` | 41 个文件：cilium/ebpf 提到 **`v0.22.1-0.20261119135504-862b60f0fc93`**（含 7.3 verifier 结构化日志支持），Go 1.26.11。2 处冲突（`cgroup_maps.go`、`tc.go`） |
+| `SING_BOX_COMMIT` | `d7ba41eb` `share eBPF router metadata setup` | 相对 `b828824f` 是 14 个 commit / 62 个文件的 **eBPF runtime 重构**：UDP session ownership、reply socket pooling、maintenance 调度复用、diagnostics 可取消并合并成嵌套结构。版本不变（仍是 `alpha.15`）。我们的补丁从 17 文件缩到 **15 文件**（`diagnostics_model.go` 改成 `type EBPFDiagnostics adapter.EBPFRuntimeDiagnostics`、`diagnostics_api.go` 改成直接转换，两处不再需要改动） |
+| `MODULE_COMMIT` | `02254f90` | 37 个文件：runtime 侧新增 `deadline_pool.go` / `udp_recovery.go` / `maintenance.go`，self-bypass 与 TC 统计增强；cilium 仍固定 `862b60f`（7.3 verifier 支持）。**零冲突** |
 
-**7.3 兼容**：cilium `862b60f`（2026-11-19）已包含 `64d4fa2` “parse and split 7.3 verifier
-errors”，Linux 7.3 的 `Reason:/Suggestion:` 结构化报告能被正确拆分；旧 pin（`60e8107`，
-2026-09-10）没有这段，只影响报错文本解析，不影响加载。
+**7.3 兼容不变**：cilium `862b60f` 含 `64d4fa2`“parse and split 7.3 verifier errors”，
+Linux 7.3 的 `Reason:/Suggestion:` 结构化报告能被正确拆分。
 
-**两处模块冲突**：
+**这一跳的四处 sing-box 冲突**（都是 diagnostics 重构）：
 
-- `internal/core/cgroup_maps.go`：上游给每个 map override 加了
-  `runtimeCacheMap` / `criticalRuntimeMap` / `configuredPolicyMap` 包装；我们的
-  `cgroup_process_bypass`（pname LPM 表）改用 `configuredPolicyMap(...)` 风格插回去；
-- `internal/core/tc.go`：上游 `tcRuntime` 多了 `mapMetadata`，我们在同一字面量里补回
-  `delivery` / `tcxPosition` / `tcxPriority`。
+- `adapter/ebpf.go`：`EBPFRuntimeDiagnostics` 变成嵌套结构（`Local` / `Shared` /
+  `SelfBypass` / `TC` / `UDP` / `Recovery` / `Policy`），我们的 `TCDeliveryKind` 改名为
+  `EBPFTCStatus.DeliveryKind`（json `delivery_kind`）；
+- `protocol/ebpf/diagnostics_model.go`：上游改成 `type EBPFDiagnostics
+  adapter.EBPFRuntimeDiagnostics`，直接取上游（字段顺序随 adapter 自动一致）；
+- `protocol/ebpf/diagnostics_api.go`：上游改成 `adapter.EBPFRuntimeDiagnostics(diagnostics)`
+  直接转换，取上游；
+- `protocol/ebpf/diagnostics_snapshot.go`：赋值改成 `diagnostics.TC.DeliveryKind = tc.DeliveryKind`。
 
-**Go 1.27 的一个坑**：`badlinkname` 标签在 `goexperiment.jsonv2`（Go 1.27 默认开启）下会
-引用 `encoding/json/v2.lookupArshalerCache`，**必须**带 `-checklinkname=0` 才能链接通过：
+另外两处**补丁应用成功但引用过期**的坑（行级 diff 的典型问题）：
+
+- `diagnostics_render.go` 里 `diagnostics.TCDeliveryKind` → `diagnostics.TC.DeliveryKind`；
+- `lifecycle_start.go` 里 `i.localEnabled` → `i.dataPlanes.localEnabled()`、
+  `i.cgroupPath` → `i.dataPlanes.cgroupPath`（上游把这两个字段收进了 `dataPlanePlan`）。
+
+**Go 1.27 的一个坑**（上一跳起）：`badlinkname` 标签在 `goexperiment.jsonv2`
+（Go 1.27 默认开启）下会引用 `encoding/json/v2.lookupArshalerCache`，**必须**带
+`-checklinkname=0` 才能链接通过：
 
 ```
 link: github.com/sagernet/sing-box/service/oomkiller: invalid reference to encoding/json/v2.lookupArshalerCache
@@ -49,6 +58,7 @@ link: github.com/sagernet/sing-box/service/oomkiller: invalid reference to encod
 
 | 固定点 | 内容 |
 | --- | --- |
+| `b828824f` / `1b82a411` | 上游大合并（Go 1.26/1.27、MASQUE、HTTP 代理重写），版本升到 `alpha.15`；cilium 提到 `862b60f`（7.3 支持）；模块 2 处冲突（`cgroup_maps.go`、`tc.go`） |
 | `e74cfa22` / `d2983dce` | box 创建失败回滚 self-bypass、跨 box 重试清理；`lifecycle_start.go` 末尾一处冲突（`claimSelfBypass` 与我们的 marker 函数） |
 | `6dc5542f` | 9 个 commit：socket-local 自旁路后端、direct TGID 自旁路、生命周期拆分与诊断。三处结构体冲突已按上游新字段重排；**上游自己实现了「自身早退」**，我们原来的 `owner_tgid` / `is_owner_process()` 已删掉改用 `self_bypass_tgid`（模块补丁 1852 → 1783 行、25 → 24 文件） |
 | `91bc15bf` | 17 个 commit，self-bypass 先试 socket-mark 又回退、UDP generation 隔离、策略合并、diagnostics schema；模块 `CgroupConfig` 一处手工合并 |
@@ -73,9 +83,9 @@ link: github.com/sagernet/sing-box/service/oomkiller: invalid reference to encod
 
 `SelfBypass.RegisterSocket` / `UnregisterSocket` / `FallbackReason` / `RemoveAssignmentIfMatch` /
 `LastRepair` / `DeliveryKind` 和按次统计的 UDP admission 计数（token / peer / recovery）在
-`1b82a411` 里都还在，补丁不需要额外接口。
+`02254f90` 里都还在，补丁不需要额外接口。
 
-组装结果已实测编译通过：`b828824f` + 两份补丁 + `go mod replace ./module`，
+组装结果已实测编译通过：`d7ba41eb` + 两份补丁 + `go mod replace ./module`，
 `-tags with_ebpf,with_clash_api,with_quic,with_utls,with_gvisor,with_wireguard,badlinkname`，
 `-ldflags "-checklinkname=0 …"`；`sing-box check` 用带 `bypass_process` / `netkit-l3` /
 `socket_assign` 的配置跑通，非法 `delivery` 与非法 `tcx_position` 仍然被拒。
