@@ -14,19 +14,19 @@
 
 ---
 
-## 0. 基准：`3545b460` / 模块 `845b9be2`（2026-12-05，版本 `1.15.0-alpha.15`）
+## 0. 基准：`177d4978` / 模块 `6faf6a37`（2026-12-06，版本 `1.15.0-alpha.15`）
 
 `ci/pins.env` 现在是：
 
 | 固定点 | commit | 内容 |
 | --- | --- | --- |
-| `SING_BOX_COMMIT` | `3545b460` `update sing-ebpf` | 相对 `d7ba41eb` 是 4 个 commit / 21 个文件：UDP GRO 接收批处理（`common/udpio/oob_batch*.go`、`common/listener/listener_udp.go`）、导出 UDP 接收诊断（`daemon/started_service*`、`protocol/ebpf/diagnostics_*`）、保持 TC UDP ingress 批次（`tc_connection.go` / `tc_listener.go`）。版本仍是 `alpha.15`。补丁**零冲突**，仍是 15 文件 |
-| `MODULE_COMMIT` | `845b9be2` `preserve local UDP socket identity` | `native/tc.bpf.c` +9，上游重新生成 `tc` / `tc_storage` 四个 `.o`。cilium 仍固定 `862b60f`（7.3 verifier 支持）。**零冲突**，补丁字节数不变（1783 行 / 24 文件） |
+| `SING_BOX_COMMIT` | `177d4978` `normalize generated diagnostics protobuf` | 相对 `3545b460` 是 3 个 commit / 12 个文件：**导出 TC assignment 查找诊断**（`counters.go`、`tc_connection.go`、proto 新增字段）、**减少 TC UDP 批量状态的重复计算**（`udp_client_state.go`、`tc_listener.go`）、重新规范化生成的 `.pb.go`。版本仍是 `alpha.15`。补丁**零冲突**，仍是 15 文件 / 581 行 |
+| `MODULE_COMMIT` | `6faf6a37` `classify TC assignment lookup failures` | `api.go` +8、`internal/core/tc_assignment.go` +13（把 assignment 查找失败分成未命中 / 过期 / 并发几类），测试 +16。cilium 仍固定 `862b60f`（7.3 verifier 支持）。**零冲突**，补丁 24 文件 / 1783 行 |
 
 **7.3 兼容不变**：cilium `862b60f` 含 `64d4fa2`“parse and split 7.3 verifier errors”，
 Linux 7.3 的 `Reason:/Suggestion:` 结构化报告能被正确拆分。
 
-**上一跳（`d7ba41eb`）留下的四处 diagnostics 冲突与后续修复**，仍然有效，记在这里备查：
+**`d7ba41eb` 那跳留下的四处 diagnostics 冲突与后续修复**，仍然有效，记在这里备查：
 
 - `adapter/ebpf.go`：`EBPFRuntimeDiagnostics` 嵌套化，我们的 `TCDeliveryKind` 改名为
   `EBPFTCStatus.DeliveryKind`（json `delivery_kind`）；
@@ -76,9 +76,9 @@ link: github.com/sagernet/sing-box/service/oomkiller: invalid reference to encod
 
 `SelfBypass.RegisterSocket` / `UnregisterSocket` / `FallbackReason` / `RemoveAssignmentIfMatch` /
 `LastRepair` / `DeliveryKind` 和按次统计的 UDP admission 计数（token / peer / recovery）在
-`845b9be2` 里都还在，补丁不需要额外接口。
+`6faf6a37` 里都还在，补丁不需要额外接口。
 
-组装结果已实测编译通过：`3545b460` + 两份补丁 + `go mod replace ./module`，
+组装结果已实测编译通过：`177d4978` + 两份补丁 + `go mod replace ./module`，
 `-tags with_ebpf,with_clash_api,with_quic,with_utls,with_gvisor,with_wireguard,badlinkname`，
 `-ldflags "-checklinkname=0 …"`；`sing-box check` 用带 `bypass_process` / `netkit-l3` /
 `socket_assign` 的配置跑通，非法 `delivery` 与非法 `tcx_position` 仍然被拒。

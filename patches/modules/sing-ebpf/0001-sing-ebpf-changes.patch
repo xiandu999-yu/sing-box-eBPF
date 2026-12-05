@@ -60,10 +60,10 @@ index 0000000..0ef39f6
 +          if-no-files-found: error
 +          retention-days: 7
 diff --git a/api.go b/api.go
-index 9172ee8..995d304 100644
+index 7d0718d..03270b1 100644
 --- a/api.go
 +++ b/api.go
-@@ -152,6 +152,14 @@ type SelfBypass struct {
+@@ -160,6 +160,14 @@ type SelfBypass struct {
  	core.SelfBypassHandle
  }
  
@@ -78,7 +78,7 @@ index 9172ee8..995d304 100644
  func NewSelfBypass() (*SelfBypass, error) {
  	backend, err := core.NewSelfBypass()
  	if err != nil {
-@@ -264,22 +272,72 @@ type CgroupConfig struct {
+@@ -272,22 +280,72 @@ type CgroupConfig struct {
  	UDPTimeout   time.Duration
  	Policy       CompiledPolicy
  	SelfBypass   *SelfBypass
@@ -160,7 +160,7 @@ index 9172ee8..995d304 100644
  type ProcessTrackerConfig struct {
  	EnableTCP    bool
  	EnableUDP    bool
-@@ -301,15 +359,21 @@ func AttachProcessTracker(config ProcessTrackerConfig) (*ProcessTracker, error)
+@@ -309,15 +367,21 @@ func AttachProcessTracker(config ProcessTrackerConfig) (*ProcessTracker, error)
  
  type TCConfig struct {
  	// TCP and UDP preserve their tuples in a required private listener namespace.
@@ -191,7 +191,7 @@ index 9172ee8..995d304 100644
  	Policy             CompiledPolicy
  	RoutingMark        uint32
  	SelfBypass         *SelfBypass
-@@ -334,6 +398,9 @@ func PrepareTC(config TCConfig) (*TCBackend, error) {
+@@ -342,6 +406,9 @@ func PrepareTC(config TCConfig) (*TCBackend, error) {
  		EnableTCP:          config.EnableTCP,
  		EnableUDP:          config.EnableUDP,
  		DeliveryInterface:  config.DeliveryInterface,

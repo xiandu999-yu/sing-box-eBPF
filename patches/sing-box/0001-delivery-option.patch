@@ -1,5 +1,5 @@
 diff --git a/adapter/ebpf.go b/adapter/ebpf.go
-index 36f19090..b0508aac 100644
+index 4d9c54b2..ceeffe2e 100644
 --- a/adapter/ebpf.go
 +++ b/adapter/ebpf.go
 @@ -153,6 +153,7 @@ type EBPFTCStatus struct {
@@ -535,7 +535,7 @@ index c0a43e9f..0bd563ec 100644
 +	return err
 +}
 diff --git a/protocol/ebpf/tc_connection.go b/protocol/ebpf/tc_connection.go
-index 3d3384d8..4293f752 100644
+index 8768582e..58185198 100644
 --- a/protocol/ebpf/tc_connection.go
 +++ b/protocol/ebpf/tc_connection.go
 @@ -8,6 +8,7 @@ import (
@@ -554,7 +554,7 @@ index 3d3384d8..4293f752 100644
 +	assignment, err := backend.LookupAssignment(commonEBPF.ProtocolTCP, source, destination, 0, false)
  	i.requestTCAssignmentMaintenance()
  	if err != nil {
- 		i.counters.assignmentLookupFailures.Add(1)
+ 		i.counters.recordAssignmentLookupFailure(err)
 @@ -49,9 +50,23 @@ func (i *Inbound) newTCConnection(
  		_ = conn.Close()
  		return
