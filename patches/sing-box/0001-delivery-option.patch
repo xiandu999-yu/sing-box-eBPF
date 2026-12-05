@@ -1,8 +1,8 @@
 diff --git a/adapter/ebpf.go b/adapter/ebpf.go
-index 0b222dba..72f3f648 100644
+index 36f19090..b0508aac 100644
 --- a/adapter/ebpf.go
 +++ b/adapter/ebpf.go
-@@ -138,6 +138,7 @@ type EBPFTCStatus struct {
+@@ -153,6 +153,7 @@ type EBPFTCStatus struct {
  	BackendMode            string                 `json:"backend_mode"`
  	ListenerLookupMode     string                 `json:"listener_lookup_mode"`
  	AttachmentMode         string                 `json:"attachment_mode"`
@@ -227,10 +227,10 @@ index bf144ad4..48a55ebc 100644
  
  type CacheFileOptions struct {
 diff --git a/protocol/ebpf/diagnostics_render.go b/protocol/ebpf/diagnostics_render.go
-index e12bb666..62d6631b 100644
+index e4046ac8..0b05fe35 100644
 --- a/protocol/ebpf/diagnostics_render.go
 +++ b/protocol/ebpf/diagnostics_render.go
-@@ -183,6 +183,9 @@ func (i *Inbound) logStartupSummaryLocked() {
+@@ -191,6 +191,9 @@ func (i *Inbound) logStartupSummaryLocked() {
  		}
  	}
  
@@ -240,7 +240,7 @@ index e12bb666..62d6631b 100644
  	i.logger.Info("eBPF ", ebpfStructuredEvent("inbound_start", map[string]any{
  		"state":              diagnostics.State,
  		"configured_paths":   paths,
-@@ -190,5 +193,8 @@ func (i *Inbound) logStartupSummaryLocked() {
+@@ -198,5 +201,8 @@ func (i *Inbound) logStartupSummaryLocked() {
  		"waiting_paths":      waiting,
  		"waiting_interfaces": waitingInterfaces,
  		"fakeip_icmp":        fakeIPICMPSummary,
@@ -250,7 +250,7 @@ index e12bb666..62d6631b 100644
  	}))
  }
 diff --git a/protocol/ebpf/diagnostics_snapshot.go b/protocol/ebpf/diagnostics_snapshot.go
-index a0639cfd..309ff1d3 100644
+index 2f6ce8ce..22be995d 100644
 --- a/protocol/ebpf/diagnostics_snapshot.go
 +++ b/protocol/ebpf/diagnostics_snapshot.go
 @@ -123,6 +123,7 @@ func (i *Inbound) diagnosticsLocked() EBPFDiagnostics {
@@ -535,7 +535,7 @@ index c0a43e9f..0bd563ec 100644
 +	return err
 +}
 diff --git a/protocol/ebpf/tc_connection.go b/protocol/ebpf/tc_connection.go
-index b5381efd..02b30113 100644
+index 3d3384d8..4293f752 100644
 --- a/protocol/ebpf/tc_connection.go
 +++ b/protocol/ebpf/tc_connection.go
 @@ -8,6 +8,7 @@ import (

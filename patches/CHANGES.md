@@ -14,36 +14,29 @@
 
 ---
 
-## 0. 基准：`d7ba41eb` / 模块 `02254f90`（2026-12-05，版本 `1.15.0-alpha.15`）
+## 0. 基准：`3545b460` / 模块 `845b9be2`（2026-12-05，版本 `1.15.0-alpha.15`）
 
 `ci/pins.env` 现在是：
 
 | 固定点 | commit | 内容 |
 | --- | --- | --- |
-| `SING_BOX_COMMIT` | `d7ba41eb` `share eBPF router metadata setup` | 相对 `b828824f` 是 14 个 commit / 62 个文件的 **eBPF runtime 重构**：UDP session ownership、reply socket pooling、maintenance 调度复用、diagnostics 可取消并合并成嵌套结构。版本不变（仍是 `alpha.15`）。我们的补丁从 17 文件缩到 **15 文件**（`diagnostics_model.go` 改成 `type EBPFDiagnostics adapter.EBPFRuntimeDiagnostics`、`diagnostics_api.go` 改成直接转换，两处不再需要改动） |
-| `MODULE_COMMIT` | `02254f90` | 37 个文件：runtime 侧新增 `deadline_pool.go` / `udp_recovery.go` / `maintenance.go`，self-bypass 与 TC 统计增强；cilium 仍固定 `862b60f`（7.3 verifier 支持）。**零冲突** |
+| `SING_BOX_COMMIT` | `3545b460` `update sing-ebpf` | 相对 `d7ba41eb` 是 4 个 commit / 21 个文件：UDP GRO 接收批处理（`common/udpio/oob_batch*.go`、`common/listener/listener_udp.go`）、导出 UDP 接收诊断（`daemon/started_service*`、`protocol/ebpf/diagnostics_*`）、保持 TC UDP ingress 批次（`tc_connection.go` / `tc_listener.go`）。版本仍是 `alpha.15`。补丁**零冲突**，仍是 15 文件 |
+| `MODULE_COMMIT` | `845b9be2` `preserve local UDP socket identity` | `native/tc.bpf.c` +9，上游重新生成 `tc` / `tc_storage` 四个 `.o`。cilium 仍固定 `862b60f`（7.3 verifier 支持）。**零冲突**，补丁字节数不变（1783 行 / 24 文件） |
 
 **7.3 兼容不变**：cilium `862b60f` 含 `64d4fa2`“parse and split 7.3 verifier errors”，
 Linux 7.3 的 `Reason:/Suggestion:` 结构化报告能被正确拆分。
 
-**这一跳的四处 sing-box 冲突**（都是 diagnostics 重构）：
+**上一跳（`d7ba41eb`）留下的四处 diagnostics 冲突与后续修复**，仍然有效，记在这里备查：
 
-- `adapter/ebpf.go`：`EBPFRuntimeDiagnostics` 变成嵌套结构（`Local` / `Shared` /
-  `SelfBypass` / `TC` / `UDP` / `Recovery` / `Policy`），我们的 `TCDeliveryKind` 改名为
+- `adapter/ebpf.go`：`EBPFRuntimeDiagnostics` 嵌套化，我们的 `TCDeliveryKind` 改名为
   `EBPFTCStatus.DeliveryKind`（json `delivery_kind`）；
-- `protocol/ebpf/diagnostics_model.go`：上游改成 `type EBPFDiagnostics
-  adapter.EBPFRuntimeDiagnostics`，直接取上游（字段顺序随 adapter 自动一致）；
-- `protocol/ebpf/diagnostics_api.go`：上游改成 `adapter.EBPFRuntimeDiagnostics(diagnostics)`
-  直接转换，取上游；
-- `protocol/ebpf/diagnostics_snapshot.go`：赋值改成 `diagnostics.TC.DeliveryKind = tc.DeliveryKind`。
+- `protocol/ebpf/diagnostics_model.go` 改成 `type EBPFDiagnostics
+  adapter.EBPFRuntimeDiagnostics`、`diagnostics_api.go` 改成直接转换 → 这两个文件已不在补丁里；
+- `protocol/ebpf/diagnostics_snapshot.go` 用 `diagnostics.TC.DeliveryKind = tc.DeliveryKind`；
+- 引用跟进：`diagnostics_render.go` 用 `diagnostics.TC.DeliveryKind`；`lifecycle_start.go` 用
+  `i.dataPlanes.localEnabled()` / `i.dataPlanes.cgroupPath`。
 
-另外两处**补丁应用成功但引用过期**的坑（行级 diff 的典型问题）：
-
-- `diagnostics_render.go` 里 `diagnostics.TCDeliveryKind` → `diagnostics.TC.DeliveryKind`；
-- `lifecycle_start.go` 里 `i.localEnabled` → `i.dataPlanes.localEnabled()`、
-  `i.cgroupPath` → `i.dataPlanes.cgroupPath`（上游把这两个字段收进了 `dataPlanePlan`）。
-
-**Go 1.27 的一个坑**（上一跳起）：`badlinkname` 标签在 `goexperiment.jsonv2`
+**Go 1.27 的一个坑**（自 `b828824f` 起）：`badlinkname` 标签在 `goexperiment.jsonv2`
 （Go 1.27 默认开启）下会引用 `encoding/json/v2.lookupArshalerCache`，**必须**带
 `-checklinkname=0` 才能链接通过：
 
@@ -83,9 +76,9 @@ link: github.com/sagernet/sing-box/service/oomkiller: invalid reference to encod
 
 `SelfBypass.RegisterSocket` / `UnregisterSocket` / `FallbackReason` / `RemoveAssignmentIfMatch` /
 `LastRepair` / `DeliveryKind` 和按次统计的 UDP admission 计数（token / peer / recovery）在
-`02254f90` 里都还在，补丁不需要额外接口。
+`845b9be2` 里都还在，补丁不需要额外接口。
 
-组装结果已实测编译通过：`d7ba41eb` + 两份补丁 + `go mod replace ./module`，
+组装结果已实测编译通过：`3545b460` + 两份补丁 + `go mod replace ./module`，
 `-tags with_ebpf,with_clash_api,with_quic,with_utls,with_gvisor,with_wireguard,badlinkname`，
 `-ldflags "-checklinkname=0 …"`；`sing-box check` 用带 `bypass_process` / `netkit-l3` /
 `socket_assign` 的配置跑通，非法 `delivery` 与非法 `tcx_position` 仍然被拒。
