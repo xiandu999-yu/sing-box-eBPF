@@ -60,7 +60,7 @@ index 0000000..0ef39f6
 +          if-no-files-found: error
 +          retention-days: 7
 diff --git a/api.go b/api.go
-index 7d0718d..03270b1 100644
+index 5ac66fc..e578cb9 100644
 --- a/api.go
 +++ b/api.go
 @@ -160,6 +160,14 @@ type SelfBypass struct {
@@ -426,14 +426,14 @@ index f9f320a..1ad9566 100644
  	control := cgroupControl{
  		Flags:                flags,
 diff --git a/internal/core/diagnostics.go b/internal/core/diagnostics.go
-index 8c4079d..3303cbc 100644
+index f21af22..e9f6fa7 100644
 --- a/internal/core/diagnostics.go
 +++ b/internal/core/diagnostics.go
-@@ -44,5 +44,7 @@ type TCDiagnostics struct {
- 	RetiredAttachmentCount int
- 	RetiredDeliveryCount   int
- 	Priority               uint16
--	RequiresRebuild        bool
+@@ -46,5 +46,7 @@ type TCDiagnostics struct {
+ 	RetiredAttachmentCount    int
+ 	RetiredDeliveryCount      int
+ 	Priority                  uint16
+-	RequiresRebuild           bool
 +	// DeliveryKind is the delivery link actually created ("veth" or "netkit").
 +	DeliveryKind    string
 +	RequiresRebuild bool
@@ -659,10 +659,10 @@ index 0000000..80d573b
 +	return key, nil
 +}
 diff --git a/internal/core/tc.go b/internal/core/tc.go
-index cb01af0..e36c207 100644
+index 8bde4b7..3fe6fe7 100644
 --- a/internal/core/tc.go
 +++ b/internal/core/tc.go
-@@ -104,15 +104,22 @@ const (
+@@ -109,15 +109,22 @@ const (
  )
  
  type TCConfig struct {
@@ -694,8 +694,8 @@ index cb01af0..e36c207 100644
  	Policy             CompiledPolicy
  	RoutingMark        uint32
  	SelfBypassMap      *CiliumEBPF.Map
-@@ -185,6 +192,9 @@ type TCBackend struct {
- 	tcpListenerMap      bool
+@@ -192,6 +199,9 @@ type TCBackend struct {
+ 	udpListenerEnabled  [2]bool
  	programsExposed     bool
  	control             tcControl
 +	delivery            string
@@ -704,7 +704,7 @@ index cb01af0..e36c207 100644
  	controlMapFD        int
  	flowStore           tcFlowStore
  	selfMapExternal     bool
-@@ -356,6 +366,9 @@ func prepareTC(config TCConfig, forceLegacyTCP bool) (*TCBackend, error) {
+@@ -366,6 +376,9 @@ func prepareTC(config TCConfig, forceLegacyTCP bool) (*TCBackend, error) {
  		controlValue.Flags |= tcFlagSharedBypassIPv6
  	}
  	backend := &TCBackend{
@@ -714,9 +714,9 @@ index cb01af0..e36c207 100644
  		runtime:        &tcRuntime{maps: maps, mapMetadata: mapMetadataFromOverrides(mapOverrides), programs: loadedPrograms},
  		tcpListenerMap: config.EnableTCP && !legacyTCP,
  		control:        controlValue,
-@@ -1064,6 +1077,14 @@ func (b *TCBackend) SharedIngressProgram(framing TCLinkFraming) *CiliumEBPF.Prog
- func (b *TCBackend) DeliveryIngressProgramFD() int { return b.programFD(tcProgramDeliveryIngress) }
- func (b *TCBackend) IsolatedReturnProgramFD() int  { return b.programFD(tcProgramIsolatedReturn) }
+@@ -1214,6 +1227,14 @@ func (b *TCBackend) UDPSKLookupProgram() *CiliumEBPF.Program {
+ }
+ func (b *TCBackend) IsolatedReturnProgramFD() int { return b.programFD(tcProgramIsolatedReturn) }
  
 +func (b *TCBackend) DeliveryIngressProgram() *CiliumEBPF.Program {
 +	return b.program(tcProgramDeliveryIngress)
@@ -931,7 +931,7 @@ index b24cac1..a69d50a 100644
 +
  char _license[] SEC("license") = "GPL";
 diff --git a/runtime/api.go b/runtime/api.go
-index a391d53..1c28c40 100644
+index b740601..2ff5f64 100644
 --- a/runtime/api.go
 +++ b/runtime/api.go
 @@ -44,6 +44,8 @@ type TCRuntime interface {
@@ -954,15 +954,15 @@ index a391d53..1c28c40 100644
  	mode := ""
  	for _, attachment := range d.attachments {
  		if attachment.attachmentType == "" {
-@@ -153,6 +159,7 @@ func (d *tcDataPlane) TCDiagnostics() core.TCDiagnostics {
- 		RetiredAttachmentCount: len(d.retiredAttachments),
- 		RetiredDeliveryCount:   len(d.retiredDeliveries),
- 		Priority:               d.priority,
-+		DeliveryKind:           deliveryKind,
- 		RequiresRebuild:        requiresRebuild,
+@@ -162,6 +168,7 @@ func (d *tcDataPlane) TCDiagnostics() core.TCDiagnostics {
+ 		RetiredAttachmentCount:    len(d.retiredAttachments),
+ 		RetiredDeliveryCount:      len(d.retiredDeliveries),
+ 		Priority:                  d.priority,
++		DeliveryKind:              deliveryKind,
+ 		RequiresRebuild:           requiresRebuild,
  	}
  }
-@@ -165,6 +172,14 @@ func (d *tcDataPlane) HealthCheck(localInterface string, sharedInterfaces []stri
+@@ -174,6 +181,14 @@ func (d *tcDataPlane) HealthCheck(localInterface string, sharedInterfaces []stri
  	return d.healthCheck(localInterface, sharedInterfaces, hostAddresses)
  }
  
@@ -989,7 +989,7 @@ index b469b01..4bbc333 100644
 +// coreAttachTCXPositioned is the positioned variant used by head/tail.
 +var coreAttachTCXPositioned = core.AttachTCXPositioned
 diff --git a/runtime/tc_dataplane.go b/runtime/tc_dataplane.go
-index 31d06ac..8d1bb27 100644
+index 341b1cb..fb9810c 100644
 --- a/runtime/tc_dataplane.go
 +++ b/runtime/tc_dataplane.go
 @@ -29,6 +29,7 @@ const (
@@ -1000,14 +1000,14 @@ index 31d06ac..8d1bb27 100644
  var tcxSupport atomic.Int32
  
  const (
-@@ -110,9 +111,14 @@ type tcDeliveryLink struct {
- 	replyMTU     int
- 	redirectName string
- 	deliveryName string
-+	deliveryKind string
- 	redirect     netlink.Link
- 	delivery     netlink.Link
- 	filter       *netlink.BpfFilter
+@@ -113,9 +114,14 @@ type tcDeliveryLink struct {
+ 	replyMTU          int
+ 	redirectName      string
+ 	deliveryName      string
++	deliveryKind      string
+ 	redirect          netlink.Link
+ 	delivery          netlink.Link
+ 	filter            *netlink.BpfFilter
 +	// returnLink / deliverLink hold the TCX attachments when the hook is not
 +	// on clsact. Exactly one of link and filter is set per hook.
 +	returnLink  tcxAttachedLink
@@ -1015,7 +1015,7 @@ index 31d06ac..8d1bb27 100644
  	// deliveryMAC is the private end's address programmed into the backend
  	// as every redirected frame's destination.
  	deliveryMAC commonEBPF.MACAddress
-@@ -124,6 +130,7 @@ type tcDataPlane struct {
+@@ -127,6 +133,7 @@ type tcDataPlane struct {
  	replyMTU              int
  	access                sync.Mutex
  	backend               *commonEBPF.TCBackend
@@ -1023,7 +1023,7 @@ index 31d06ac..8d1bb27 100644
  	routing               *tcPolicyRouting
  	delivery              *tcDeliveryLink
  	attachments           []*tcInterfaceAttachment
-@@ -139,6 +146,10 @@ type tcDataPlane struct {
+@@ -142,6 +149,10 @@ type tcDataPlane struct {
  	// interfaces, which is the only way to reach the ordering between releasing
  	// an attachment and taking the interface lock of the one that replaced it.
  	hooks *tcDataPlaneHooks
@@ -1034,7 +1034,7 @@ index 31d06ac..8d1bb27 100644
  }
  
  func (d *tcDataPlane) retainRetiredAttachment(attachment *tcInterfaceAttachment) {
-@@ -211,6 +222,9 @@ func startTCDataPlane(
+@@ -214,6 +225,9 @@ func startTCDataPlane(
  	namespace *TCNamespace,
  ) (*tcDataPlane, error) {
  	dataPlane := &tcDataPlane{backend: backend, sharedSourceMACPolicy: sharedSourceMACPolicy, priority: priority}
@@ -1044,7 +1044,7 @@ index 31d06ac..8d1bb27 100644
  	dataPlane.namespace = namespace
  	dataPlane.enableIPv6 = enableIPv6
  	cleanup := func(startErr error) (*tcDataPlane, error) {
-@@ -525,6 +539,36 @@ func (a *tcInterfaceAttachment) attachSlotFilter(
+@@ -528,6 +542,36 @@ func (a *tcInterfaceAttachment) attachSlotFilter(
  	return attachFilter(link, identity.parent, programFD, identity.name, identity.handle, priority)
  }
  
@@ -1081,7 +1081,7 @@ index 31d06ac..8d1bb27 100644
  func tcxUnsupportedError(err error) bool {
  	return err != nil && (errors.Is(err, CiliumEBPF.ErrNotSupported) ||
  		errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.ENOSYS) ||
-@@ -557,7 +601,8 @@ func attachTCXInterface(linkDevice netlink.Link, backend *commonEBPF.TCBackend,
+@@ -560,7 +604,8 @@ func attachTCXInterface(linkDevice netlink.Link, backend *commonEBPF.TCBackend,
  			continue
  		}
  		mainLink, icmpLink, err := attachTCXProgramPair(
@@ -1091,7 +1091,7 @@ index 31d06ac..8d1bb27 100644
  		)
  		if err != nil {
  			return closeLinks(err)
-@@ -575,12 +620,13 @@ func attachTCXProgramPair(
+@@ -578,12 +623,13 @@ func attachTCXProgramPair(
  	icmpProgram *CiliumEBPF.Program,
  	icmpEnabled bool,
  	role string,
@@ -1106,7 +1106,7 @@ index 31d06ac..8d1bb27 100644
  	if err != nil {
  		return nil, nil, err
  	}
-@@ -590,7 +636,7 @@ func attachTCXProgramPair(
+@@ -593,7 +639,7 @@ func attachTCXProgramPair(
  	if icmpProgram == nil {
  		return nil, nil, E.Errors(E.New("icmp_echo_reply ", role, " reply program is unavailable"), mainLink.Close())
  	}
@@ -1115,7 +1115,7 @@ index 31d06ac..8d1bb27 100644
  	if err != nil {
  		return nil, nil, E.Errors(err, mainLink.Close())
  	}
-@@ -782,7 +828,7 @@ func updateTCXInterfaceAttachment(
+@@ -785,7 +831,7 @@ func updateTCXInterfaceAttachment(
  		added := false
  		if attached == nil {
  			var err error
@@ -1124,7 +1124,7 @@ index 31d06ac..8d1bb27 100644
  			if err != nil {
  				return err
  			}
-@@ -815,7 +861,7 @@ func updateTCXInterfaceAttachment(
+@@ -818,7 +864,7 @@ func updateTCXInterfaceAttachment(
  				}
  				return startErr
  			}
@@ -1134,7 +1134,7 @@ index 31d06ac..8d1bb27 100644
  				if added {
  					return E.Errors(err, closeTCXRoleLink(attachment, local))
 diff --git a/runtime/tc_delivery.go b/runtime/tc_delivery.go
-index 40d3943..ef4b7c0 100644
+index f0438a6..93b9ce5 100644
 --- a/runtime/tc_delivery.go
 +++ b/runtime/tc_delivery.go
 @@ -4,13 +4,16 @@ package runtime
@@ -1338,10 +1338,10 @@ index 0000000..8543573
 +	}
 +}
 diff --git a/runtime/tc_isolated_delivery.go b/runtime/tc_isolated_delivery.go
-index 89c53ff..d9dcc4b 100644
+index ec73a31..6b5aa7d 100644
 --- a/runtime/tc_isolated_delivery.go
 +++ b/runtime/tc_isolated_delivery.go
-@@ -51,10 +51,6 @@ func (d *tcDataPlane) inNamespace(block func() error) error {
+@@ -52,10 +52,6 @@ func (d *tcDataPlane) inNamespace(block func() error) error {
  }
  
  func (d *tcDataPlane) createIsolatedTCDeliveryLink() (*tcDeliveryLink, error) {
@@ -1352,7 +1352,7 @@ index 89c53ff..d9dcc4b 100644
  	hostAddress, err := newTCDeliveryHardwareAddress()
  	if err != nil {
  		return nil, E.Cause(err, "generate TC eBPF redirect link address")
-@@ -69,20 +65,22 @@ func (d *tcDataPlane) createIsolatedTCDeliveryLink() (*tcDeliveryLink, error) {
+@@ -70,20 +66,22 @@ func (d *tcDataPlane) createIsolatedTCDeliveryLink() (*tcDeliveryLink, error) {
  		n.access.RUnlock()
  		return nil, os.ErrClosed
  	}
@@ -1385,7 +1385,7 @@ index 89c53ff..d9dcc4b 100644
  	cleanup := func(cause error) (*tcDeliveryLink, error) {
  		err := E.Errors(cause, owner.Close())
  		if owner.IsClosed() {
-@@ -90,22 +88,17 @@ func (d *tcDataPlane) createIsolatedTCDeliveryLink() (*tcDeliveryLink, error) {
+@@ -91,22 +89,17 @@ func (d *tcDataPlane) createIsolatedTCDeliveryLink() (*tcDeliveryLink, error) {
  		}
  		return owner, err
  	}
@@ -1412,18 +1412,21 @@ index 89c53ff..d9dcc4b 100644
  	if err != nil {
  		return cleanup(err)
  	}
-@@ -118,18 +111,16 @@ func (d *tcDataPlane) createIsolatedTCDeliveryLink() (*tcDeliveryLink, error) {
- 		if _, err = owner.configureIsolatedPeer(true); err != nil {
- 			return err
+@@ -145,15 +138,22 @@ func (d *tcDataPlane) createIsolatedTCDeliveryLink() (*tcDeliveryLink, error) {
+ 		if owner.udpLookupMode == "" {
+ 			owner.udpLookupMode = d.backend.UDPListenerLookupMode()
  		}
--		if err = ensureTCClsact(owner.delivery); err != nil {
--			return err
--		}
 -		owner.filter, err = attachTCFilter(owner.delivery, netlink.HANDLE_MIN_INGRESS,
--			rawTCBackend(d.backend).DeliveryIngressProgramFD(), "sb_tc_deliver", tcDeliveryFilterHandle, d.priority)
-+		owner.deliverLink, owner.filter, err = attachTCDeliveryHook(owner.delivery,
-+			rawTCBackend(d.backend).DeliveryIngressProgram(), rawTCBackend(d.backend).DeliveryIngressProgramFD(),
-+			"sb_tc_deliver", tcDeliveryFilterHandle, d.priority, d.backend)
+-			deliveryProgramFD, "sb_tc_deliver", tcDeliveryFilterHandle, d.priority)
++		if owner.udpLookupMode == "sk_lookup" {
++			// SK_LOOKUP 感知的 delivery 程序只走 clsact，不参与 TCX 排序。
++			owner.filter, err = attachTCFilter(owner.delivery, netlink.HANDLE_MIN_INGRESS,
++				deliveryProgramFD, "sb_tc_deliver", tcDeliveryFilterHandle, d.priority)
++		} else {
++			owner.deliverLink, owner.filter, err = attachTCDeliveryHook(owner.delivery,
++				rawTCBackend(d.backend).DeliveryIngressProgram(), deliveryProgramFD,
++				"sb_tc_deliver", tcDeliveryFilterHandle, d.priority, d.backend)
++		}
  		return err
  	})
  	if err != nil {
@@ -1435,16 +1438,7 @@ index 89c53ff..d9dcc4b 100644
  		return cleanup(E.New("invalid TC namespace peer MAC"))
  	}
  	if err = d.backend.SetDeliveryInterface(uint32(owner.redirect.Attrs().Index), mac); err != nil {
-@@ -160,7 +151,7 @@ func (d *tcDeliveryLink) configureIsolatedPeer(repair bool) (bool, error) {
- 	}
- 	for _, setting := range []struct {
- 		path, value string
--		optional   bool
-+		optional    bool
- 	}{
- 		{path: tcInterfaceSysctlPath("all", "rp_filter"), value: "0"}, {path: tcInterfaceSysctlPath("default", "rp_filter"), value: "0"},
- 		{path: tcInterfaceSysctlPath(d.deliveryName, "rp_filter"), value: "0"}, {path: tcInterfaceSysctlPath(d.deliveryName, "accept_local"), value: "1"},
-@@ -231,24 +222,30 @@ func (d *tcDeliveryLink) configureIsolatedPeer(repair bool) (bool, error) {
+@@ -255,24 +255,30 @@ func (d *tcDeliveryLink) configureIsolatedPeer(repair bool) (bool, error) {
  				}
  			}
  		}
@@ -1492,7 +1486,7 @@ index 89c53ff..d9dcc4b 100644
  				}
  			}
  		}
-@@ -316,7 +313,9 @@ func (d *tcDeliveryLink) healthyIsolated(priority uint16) (bool, error) {
+@@ -340,7 +346,9 @@ func (d *tcDeliveryLink) healthyIsolated(priority uint16) (bool, error) {
  	if d.redirect.Attrs().Flags&net.FlagUp == 0 {
  		return false, nil
  	}
@@ -1503,7 +1497,7 @@ index 89c53ff..d9dcc4b 100644
  		return false, nil
  	}
  	live, err = tcFilterAttached(d.redirect, netlink.HANDLE_MIN_INGRESS, "sb_tc_return", tcReturnFilterHandle, priority)
-@@ -344,7 +343,9 @@ func (d *tcDeliveryLink) repairIsolated(backend *commonEBPF.TCBackend, priority
+@@ -379,7 +387,9 @@ func (d *tcDeliveryLink) repairIsolated(backend *commonEBPF.TCBackend, priority
  	// Anything that changes the private end's address after creation leaves
  	// the backend addressing frames to a MAC the interface no longer accepts.
  	mac, valid := tcDeliveryMACAddress(d.delivery)
@@ -1514,7 +1508,7 @@ index 89c53ff..d9dcc4b 100644
  		return false, true, nil
  	}
  	if mac != d.deliveryMAC {
-@@ -360,22 +361,12 @@ func (d *tcDeliveryLink) repairIsolated(backend *commonEBPF.TCBackend, priority
+@@ -395,22 +405,12 @@ func (d *tcDeliveryLink) repairIsolated(backend *commonEBPF.TCBackend, priority
  		}
  		changed = true
  	}
@@ -1542,14 +1536,22 @@ index 89c53ff..d9dcc4b 100644
  	}
  	err = d.namespace.with(func() error {
  		healthy, err := d.configureIsolatedPeer(true)
-@@ -383,17 +374,21 @@ func (d *tcDeliveryLink) repairIsolated(backend *commonEBPF.TCBackend, priority
+@@ -418,21 +418,27 @@ func (d *tcDeliveryLink) repairIsolated(backend *commonEBPF.TCBackend, priority
  		if err != nil {
  			return err
  		}
--		return repairFilter(d.delivery, "sb_tc_deliver", tcDeliveryFilterHandle, rawTCBackend(backend).DeliveryIngressProgramFD(), &d.filter)
+-		deliveryProgramFD := rawTCBackend(backend).DeliveryIngressProgramFD()
++		program := rawTCBackend(backend).DeliveryIngressProgram()
++		programFD := rawTCBackend(backend).DeliveryIngressProgramFD()
+ 		if d.udpLookupLink != nil {
+-			deliveryProgramFD = rawTCBackend(backend).DeliveryIngressSKLookupProgramFD()
++			// SK_LOOKUP 模式下 delivery 程序只在 clsact 上，没有 TCX link。
++			program = nil
++			programFD = rawTCBackend(backend).DeliveryIngressSKLookupProgramFD()
+ 		}
+-		return repairFilter(d.delivery, "sb_tc_deliver", tcDeliveryFilterHandle, deliveryProgramFD, &d.filter)
 +		repaired, err := repairTCDeliveryHook(&d.deliverLink, &d.filter, d.delivery,
-+			rawTCBackend(backend).DeliveryIngressProgram(), rawTCBackend(backend).DeliveryIngressProgramFD(),
-+			"sb_tc_deliver", tcDeliveryFilterHandle, priority, backend)
++			program, programFD, "sb_tc_deliver", tcDeliveryFilterHandle, priority, backend)
 +		changed = changed || repaired
 +		return err
  	})

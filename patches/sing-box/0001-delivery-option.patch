@@ -1,15 +1,15 @@
 diff --git a/adapter/ebpf.go b/adapter/ebpf.go
-index 4d9c54b2..ceeffe2e 100644
+index 0a929398..6b878823 100644
 --- a/adapter/ebpf.go
 +++ b/adapter/ebpf.go
-@@ -153,6 +153,7 @@ type EBPFTCStatus struct {
- 	BackendMode            string                 `json:"backend_mode"`
- 	ListenerLookupMode     string                 `json:"listener_lookup_mode"`
- 	AttachmentMode         string                 `json:"attachment_mode"`
-+	DeliveryKind           string                 `json:"delivery_kind"`
- 	DeliveryInterface      string                 `json:"delivery_interface"`
- 	NetworkNamespace       string                 `json:"network_namespace"`
- 	DeliveryInterfaceIndex int                    `json:"delivery_interface_index"`
+@@ -158,6 +158,7 @@ type EBPFTCStatus struct {
+ 	UDPListenerLookupMode     string                 `json:"udp_listener_lookup_mode"`
+ 	UDPListenerLookupFallback string                 `json:"udp_listener_lookup_fallback,omitempty"`
+ 	AttachmentMode            string                 `json:"attachment_mode"`
++	DeliveryKind              string                 `json:"delivery_kind"`
+ 	DeliveryInterface         string                 `json:"delivery_interface"`
+ 	NetworkNamespace          string                 `json:"network_namespace"`
+ 	DeliveryInterfaceIndex    int                    `json:"delivery_interface_index"`
 diff --git a/box.go b/box.go
 index b561053f..9a3967c2 100644
 --- a/box.go
@@ -227,10 +227,10 @@ index bf144ad4..48a55ebc 100644
  
  type CacheFileOptions struct {
 diff --git a/protocol/ebpf/diagnostics_render.go b/protocol/ebpf/diagnostics_render.go
-index e4046ac8..0b05fe35 100644
+index 05091e6f..f8c077bd 100644
 --- a/protocol/ebpf/diagnostics_render.go
 +++ b/protocol/ebpf/diagnostics_render.go
-@@ -191,6 +191,9 @@ func (i *Inbound) logStartupSummaryLocked() {
+@@ -192,6 +192,9 @@ func (i *Inbound) logStartupSummaryLocked() {
  		}
  	}
  
@@ -240,7 +240,7 @@ index e4046ac8..0b05fe35 100644
  	i.logger.Info("eBPF ", ebpfStructuredEvent("inbound_start", map[string]any{
  		"state":              diagnostics.State,
  		"configured_paths":   paths,
-@@ -198,5 +201,8 @@ func (i *Inbound) logStartupSummaryLocked() {
+@@ -199,5 +202,8 @@ func (i *Inbound) logStartupSummaryLocked() {
  		"waiting_paths":      waiting,
  		"waiting_interfaces": waitingInterfaces,
  		"fakeip_icmp":        fakeIPICMPSummary,
@@ -250,11 +250,11 @@ index e4046ac8..0b05fe35 100644
  	}))
  }
 diff --git a/protocol/ebpf/diagnostics_snapshot.go b/protocol/ebpf/diagnostics_snapshot.go
-index 2f6ce8ce..22be995d 100644
+index 3acb9687..310e02bc 100644
 --- a/protocol/ebpf/diagnostics_snapshot.go
 +++ b/protocol/ebpf/diagnostics_snapshot.go
-@@ -123,6 +123,7 @@ func (i *Inbound) diagnosticsLocked() EBPFDiagnostics {
- 		diagnostics.TC.ListenerLookupMode = tc.ListenerLookupMode
+@@ -125,6 +125,7 @@ func (i *Inbound) diagnosticsLocked() EBPFDiagnostics {
+ 		diagnostics.TC.UDPListenerLookupFallback = tc.UDPListenerLookupFallback
  		diagnostics.TC.AttachmentMode = tc.AttachmentMode
  		diagnostics.TC.DeliveryInterface = tc.NetworkInfo.DeliveryInterface
 +		diagnostics.TC.DeliveryKind = tc.DeliveryKind
@@ -481,7 +481,7 @@ index 18579e7d..076cc057 100644
  	if err != nil {
  		return err
 diff --git a/protocol/ebpf/lifecycle_start.go b/protocol/ebpf/lifecycle_start.go
-index c0a43e9f..0bd563ec 100644
+index fdbfaafd..38351de8 100644
 --- a/protocol/ebpf/lifecycle_start.go
 +++ b/protocol/ebpf/lifecycle_start.go
 @@ -122,6 +122,13 @@ func (i *Inbound) startInbound() error {
@@ -498,7 +498,7 @@ index c0a43e9f..0bd563ec 100644
  	}
  	if backend != nil {
  		if err = backend.Enable(); err != nil {
-@@ -270,6 +277,9 @@ func (i *Inbound) startTCDataPlane(
+@@ -283,6 +290,9 @@ func (i *Inbound) startTCDataPlane(
  ) (*commonEBPF.TCBackend, tcRuntime, error) {
  	backendConfig := commonEBPF.TCConfig{
  		ListenerPort:      i.tcListeners.selectedPort(),
@@ -508,7 +508,7 @@ index c0a43e9f..0bd563ec 100644
  		EnableLocal:       localEnabled,
  		EnableShared:      sharedEnabled,
  		EnableIPv4:        true,
-@@ -573,3 +583,25 @@ func (i *Inbound) claimSelfBypass() error {
+@@ -586,3 +596,25 @@ func (i *Inbound) claimSelfBypass() error {
  	}
  	return nil
  }

@@ -14,17 +14,29 @@
 
 ---
 
-## 0. 基准：`177d4978` / 模块 `6faf6a37`（2026-12-06，版本 `1.15.0-alpha.15`）
+## 0. 基准：`b0f6c31d` / 模块 `639f5b7a`（2026-12-07，版本 `1.15.0-alpha.15`）
 
 `ci/pins.env` 现在是：
 
 | 固定点 | commit | 内容 |
 | --- | --- | --- |
-| `SING_BOX_COMMIT` | `177d4978` `normalize generated diagnostics protobuf` | 相对 `3545b460` 是 3 个 commit / 12 个文件：**导出 TC assignment 查找诊断**（`counters.go`、`tc_connection.go`、proto 新增字段）、**减少 TC UDP 批量状态的重复计算**（`udp_client_state.go`、`tc_listener.go`）、重新规范化生成的 `.pb.go`。版本仍是 `alpha.15`。补丁**零冲突**，仍是 15 文件 / 581 行 |
-| `MODULE_COMMIT` | `6faf6a37` `classify TC assignment lookup failures` | `api.go` +8、`internal/core/tc_assignment.go` +13（把 assignment 查找失败分成未命中 / 过期 / 并发几类），测试 +16。cilium 仍固定 `862b60f`（7.3 verifier 支持）。**零冲突**，补丁 24 文件 / 1783 行 |
+| `SING_BOX_COMMIT` | `b0f6c31d` `update sing-ebpf UDP lifecycle` | 3 个 commit / 17 个文件：**UDP 批量与查找诊断**（`adapter/ebpf.go`、`oob_batch*.go`、`started_service.proto`、schema 33 → 36）、UDP delivery/lifecycle 跟模块对齐（`udp_nat.go`、`listener.go`、`lifecycle_start.go`）、`docs/configuration/inbound/ebpf.md`。版本仍是 `alpha.15`。**1 处冲突**（`adapter/ebpf.go`：上游加 `UDPListenerLookupMode/Fallback`，我们补回 `DeliveryKind`） |
+| `MODULE_COMMIT` | `639f5b7a` `avoid steady-state UDP mirror updates` | 3 个 commit / 27 个文件：**新增可选 UDP SK_LOOKUP delivery**（`native/tc.bpf.c` +68、`tc_isolation.h` +59、新的 `DeliveryIngressSKLookup` / `sb_udp_lookup` 程序）、减少 UDP delivery 的 map 查找、稳态下不再刷新 UDP mirror。**4 处冲突**，见下 |
 
 **7.3 兼容不变**：cilium `862b60f` 含 `64d4fa2`“parse and split 7.3 verifier errors”，
 Linux 7.3 的 `Reason:/Suggestion:` 结构化报告能被正确拆分。
+
+**这一跳的 4 处模块冲突**（我们的 `deliveryKind`/TCX 钩子 vs 上游的 UDP SK_LOOKUP）：
+
+| 文件 | 两边 | 合并结果 |
+| --- | --- | --- |
+| `internal/core/diagnostics.go` | 上游加 `UDPListenerLookupMode/Fallback`；我们加 `DeliveryKind` | 两边的字段都保留 |
+| `runtime/api.go` | 同上（`TCDiagnostics` 字面量） | 两边的赋值都保留 |
+| `runtime/tc_dataplane.go` | 上游加 `udpLookupLink/Mode/Fallback`；我们加 `deliveryKind`、`returnLink`/`deliverLink` | 全部保留 |
+| `runtime/tc_isolated_delivery.go` | 上游用 `attachTCFilter` + SK_LOOKUP 的 `link.AttachNetNs`；我们用 `attachTCDeliveryHook` / `repairTCDeliveryHook` | SK_LOOKUP 命中时强制走 clsact（TCX 不承载该程序），其余情况仍走我们的 TCX 优先钩子；repair 时按 `udpLookupLink != nil` 选 SK 程序的 FD |
+
+这四处用 `git merge-file`（ours = 打上我们补丁的旧 base，base = 旧 base，theirs = 新上游）做的三方合并，
+比 `git apply -3` 的冲突块更干净——后者的 ours/theirs 方向在结构体重排时很容易看反。
 
 **`d7ba41eb` 那跳留下的四处 diagnostics 冲突与后续修复**，仍然有效，记在这里备查：
 
@@ -76,9 +88,9 @@ link: github.com/sagernet/sing-box/service/oomkiller: invalid reference to encod
 
 `SelfBypass.RegisterSocket` / `UnregisterSocket` / `FallbackReason` / `RemoveAssignmentIfMatch` /
 `LastRepair` / `DeliveryKind` 和按次统计的 UDP admission 计数（token / peer / recovery）在
-`6faf6a37` 里都还在，补丁不需要额外接口。
+`639f5b7a` 里都还在，补丁不需要额外接口。
 
-组装结果已实测编译通过：`177d4978` + 两份补丁 + `go mod replace ./module`，
+组装结果已实测编译通过：`b0f6c31d` + 两份补丁 + `go mod replace ./module`，
 `-tags with_ebpf,with_clash_api,with_quic,with_utls,with_gvisor,with_wireguard,badlinkname`，
 `-ldflags "-checklinkname=0 …"`；`sing-box check` 用带 `bypass_process` / `netkit-l3` /
 `socket_assign` 的配置跑通，非法 `delivery` 与非法 `tcx_position` 仍然被拒。
