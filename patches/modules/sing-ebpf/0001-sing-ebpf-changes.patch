@@ -60,10 +60,10 @@ index 0000000..0ef39f6
 +          if-no-files-found: error
 +          retention-days: 7
 diff --git a/api.go b/api.go
-index 5ac66fc..e578cb9 100644
+index 9925dc4..768dfa5 100644
 --- a/api.go
 +++ b/api.go
-@@ -160,6 +160,14 @@ type SelfBypass struct {
+@@ -172,6 +172,14 @@ type SelfBypass struct {
  	core.SelfBypassHandle
  }
  
@@ -78,7 +78,7 @@ index 5ac66fc..e578cb9 100644
  func NewSelfBypass() (*SelfBypass, error) {
  	backend, err := core.NewSelfBypass()
  	if err != nil {
-@@ -272,22 +280,72 @@ type CgroupConfig struct {
+@@ -284,22 +292,72 @@ type CgroupConfig struct {
  	UDPTimeout   time.Duration
  	Policy       CompiledPolicy
  	SelfBypass   *SelfBypass
@@ -160,7 +160,7 @@ index 5ac66fc..e578cb9 100644
  type ProcessTrackerConfig struct {
  	EnableTCP    bool
  	EnableUDP    bool
-@@ -309,15 +367,21 @@ func AttachProcessTracker(config ProcessTrackerConfig) (*ProcessTracker, error)
+@@ -321,15 +379,21 @@ func AttachProcessTracker(config ProcessTrackerConfig) (*ProcessTracker, error)
  
  type TCConfig struct {
  	// TCP and UDP preserve their tuples in a required private listener namespace.
@@ -191,7 +191,7 @@ index 5ac66fc..e578cb9 100644
  	Policy             CompiledPolicy
  	RoutingMark        uint32
  	SelfBypass         *SelfBypass
-@@ -342,6 +406,9 @@ func PrepareTC(config TCConfig) (*TCBackend, error) {
+@@ -354,6 +418,9 @@ func PrepareTC(config TCConfig) (*TCBackend, error) {
  		EnableTCP:          config.EnableTCP,
  		EnableUDP:          config.EnableUDP,
  		DeliveryInterface:  config.DeliveryInterface,
@@ -237,7 +237,7 @@ index ffd442d..91d9795 100644
  	return h.backend
  }
 diff --git a/internal/core/cgroup_abi.go b/internal/core/cgroup_abi.go
-index 71a112e..a7cd094 100644
+index 00f3d80..9637e64 100644
 --- a/internal/core/cgroup_abi.go
 +++ b/internal/core/cgroup_abi.go
 @@ -54,8 +54,16 @@ const (
@@ -273,10 +273,10 @@ index 71a112e..a7cd094 100644
  
  func DefaultCgroupMapCapacity() CgroupMapCapacity {
 diff --git a/internal/core/cgroup_backend.go b/internal/core/cgroup_backend.go
-index 7d0ca50..46fad29 100644
+index 315a1d6..bfe6d4d 100644
 --- a/internal/core/cgroup_backend.go
 +++ b/internal/core/cgroup_backend.go
-@@ -109,6 +109,8 @@ type cgroupRuntime struct {
+@@ -110,6 +110,8 @@ type cgroupRuntime struct {
  }
  
  type CgroupBackend struct {
@@ -285,7 +285,7 @@ index 7d0ca50..46fad29 100644
  	access                 sync.RWMutex
  	health                 backendHealth
  	recovery               cgroupRecoveryStore
-@@ -172,14 +174,16 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
+@@ -173,14 +175,16 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
  			return nil, err
  		}
  	}
@@ -310,9 +310,9 @@ index 7d0ca50..46fad29 100644
  	}
  	udpTimeoutSeconds := uint32(0)
  	if config.EnableUDP {
-@@ -242,12 +246,17 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
+@@ -243,12 +247,17 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
  	socketReleaseSupported := false
- 	skStorage := false
+ 	skStorage := cgroupSocketStorageSupported()
  	coarseTimeSupported := false
 -	if config.EnableUDP {
 +	if config.EnableUDP && !config.MarkerOnly {
@@ -330,8 +330,8 @@ index 7d0ca50..46fad29 100644
 +			err = nil
  		}
  	}
- 	if socketReleaseSupported &&
-@@ -294,6 +303,11 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
+ 	runtimeState := &cgroupRuntime{
+@@ -296,6 +305,11 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
  		}
  		return nil, err
  	}
@@ -343,7 +343,7 @@ index 7d0ca50..46fad29 100644
  	backend := &CgroupBackend{
  		mapCapacity:         mapCapacity,
  		runtime:             runtimeState,
-@@ -318,6 +332,8 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
+@@ -320,6 +334,8 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
  		selfBypassTGID:      config.selfBypassTGID,
  		bypassIPv4CIDR:      slices.Clone(policy.localInitialBypass.ipv4),
  		bypassIPv6CIDR:      slices.Clone(policy.localInitialBypass.ipv6),
@@ -353,7 +353,7 @@ index 7d0ca50..46fad29 100644
  	runtimeState.direct_tgid = config.selfBypassTGID != 0
  	if err = populateCompiledPolicyMaps(policyMapTargets{
 diff --git a/internal/core/cgroup_maps.go b/internal/core/cgroup_maps.go
-index 89a24ce..16a926e 100644
+index 83cf089..a51eda7 100644
 --- a/internal/core/cgroup_maps.go
 +++ b/internal/core/cgroup_maps.go
 @@ -81,6 +81,7 @@ func prepareCgroupMaps(runtimeState *cgroupRuntime, capacity CgroupMapCapacity,
@@ -365,7 +365,7 @@ index 89a24ce..16a926e 100644
  		"cgroup_host_ipv6":         configuredPolicyMap(mapSpecOverride{name: "sb_cg_host6", mapType: CiliumEBPF.Hash, maxEntries: maxHostAddressPolicyEntries, flags: bpfFlagNoPrealloc}),
  		"cgroup_udp_release_watch": {
 diff --git a/internal/core/cgroup_program.go b/internal/core/cgroup_program.go
-index f9f320a..1ad9566 100644
+index 187ff94..4eb7d7e 100644
 --- a/internal/core/cgroup_program.go
 +++ b/internal/core/cgroup_program.go
 @@ -30,7 +30,9 @@ func (b *CgroupBackend) loadPrograms(listenerPort uint16) error {
@@ -379,7 +379,7 @@ index f9f320a..1ad9566 100644
  		return E.New("missing eBPF redirect listener port")
  	}
  	b.listenerPort = listenerPort
-@@ -158,7 +160,8 @@ func coarseTimeUnavailable(err error) bool {
+@@ -163,7 +165,8 @@ func coarseTimeUnavailable(err error) bool {
  }
  
  func (b *CgroupBackend) validateCgroupProgramSet(programs []*CiliumEBPF.Program) error {
@@ -389,7 +389,7 @@ index f9f320a..1ad9566 100644
  		return nil
  	}
  	if len(programs) <= cgroupProgramSocketRelease {
-@@ -175,6 +178,17 @@ func (b *CgroupBackend) validateCgroupProgramSet(programs []*CiliumEBPF.Program)
+@@ -180,6 +183,17 @@ func (b *CgroupBackend) validateCgroupProgramSet(programs []*CiliumEBPF.Program)
  }
  
  func (b *CgroupBackend) cgroupProgramEnabled(slot int) bool {
@@ -407,7 +407,7 @@ index f9f320a..1ad9566 100644
  	enableIPv4 := b.redirectIPv4.IsValid()
  	enableIPv6 := b.enableIPv6
  	switch slot {
-@@ -262,6 +276,17 @@ func (b *CgroupBackend) updateCgroupControl(listenerPort uint16) error {
+@@ -267,6 +281,17 @@ func (b *CgroupBackend) updateCgroupControl(listenerPort uint16) error {
  	if b.runtime.udp_release_observer {
  		flags |= cgroupFlagUDPReleaseNotify
  	}
@@ -426,10 +426,10 @@ index f9f320a..1ad9566 100644
  	control := cgroupControl{
  		Flags:                flags,
 diff --git a/internal/core/diagnostics.go b/internal/core/diagnostics.go
-index f21af22..e9f6fa7 100644
+index 3b7fb0f..fd1b360 100644
 --- a/internal/core/diagnostics.go
 +++ b/internal/core/diagnostics.go
-@@ -46,5 +46,7 @@ type TCDiagnostics struct {
+@@ -56,5 +56,7 @@ type TCDiagnostics struct {
  	RetiredAttachmentCount    int
  	RetiredDeliveryCount      int
  	Priority                  uint16
@@ -659,10 +659,10 @@ index 0000000..80d573b
 +	return key, nil
 +}
 diff --git a/internal/core/tc.go b/internal/core/tc.go
-index 8bde4b7..3fe6fe7 100644
+index 9d00b10..92f0755 100644
 --- a/internal/core/tc.go
 +++ b/internal/core/tc.go
-@@ -109,15 +109,22 @@ const (
+@@ -110,15 +110,22 @@ const (
  )
  
  type TCConfig struct {
@@ -694,7 +694,7 @@ index 8bde4b7..3fe6fe7 100644
  	Policy             CompiledPolicy
  	RoutingMark        uint32
  	SelfBypassMap      *CiliumEBPF.Map
-@@ -192,6 +199,9 @@ type TCBackend struct {
+@@ -195,6 +202,9 @@ type TCBackend struct {
  	udpListenerEnabled  [2]bool
  	programsExposed     bool
  	control             tcControl
@@ -704,31 +704,31 @@ index 8bde4b7..3fe6fe7 100644
  	controlMapFD        int
  	flowStore           tcFlowStore
  	selfMapExternal     bool
-@@ -366,6 +376,9 @@ func prepareTC(config TCConfig, forceLegacyTCP bool) (*TCBackend, error) {
+@@ -367,6 +377,9 @@ func prepareTC(config TCConfig, forceLegacyTCP bool) (*TCBackend, error) {
  		controlValue.Flags |= tcFlagSharedBypassIPv6
  	}
  	backend := &TCBackend{
 +		delivery:       config.Delivery,
 +		tcxPosition:    config.TCXPosition,
 +		tcxPriority:    config.TCXPriority,
+ 		selections:     selections,
  		runtime:        &tcRuntime{maps: maps, mapMetadata: mapMetadataFromOverrides(mapOverrides), programs: loadedPrograms},
  		tcpListenerMap: config.EnableTCP && !legacyTCP,
- 		control:        controlValue,
-@@ -1214,6 +1227,14 @@ func (b *TCBackend) UDPSKLookupProgram() *CiliumEBPF.Program {
+@@ -1320,6 +1333,14 @@ func (b *TCBackend) LoadPrivateLookup(ifindex, generation uint32) (*CiliumEBPF.C
+ 	return objects, nil
  }
- func (b *TCBackend) IsolatedReturnProgramFD() int { return b.programFD(tcProgramIsolatedReturn) }
  
-+func (b *TCBackend) DeliveryIngressProgram() *CiliumEBPF.Program {
-+	return b.program(tcProgramDeliveryIngress)
++// DeliveryKind reports the delivery link kind requested by the caller.
++func (b *TCBackend) DeliveryKind() string {
++	if b == nil {
++		return ""
++	}
++	return b.delivery
 +}
 +
-+func (b *TCBackend) IsolatedReturnProgram() *CiliumEBPF.Program {
-+	return b.program(tcProgramIsolatedReturn)
-+}
-+
- func (b *TCBackend) programFD(index int) int {
- 	if b == nil {
- 		return -1
+ func (b *TCBackend) DeliveryIngressProgram(skLookup bool) *CiliumEBPF.Program {
+ 	if skLookup {
+ 		return b.program(tcProgramDeliveryIngressSKLookup)
 diff --git a/internal/core/tc_return.go b/internal/core/tc_return.go
 index 3b0daeb..c652629 100644
 --- a/internal/core/tc_return.go
@@ -931,10 +931,10 @@ index b24cac1..a69d50a 100644
 +
  char _license[] SEC("license") = "GPL";
 diff --git a/runtime/api.go b/runtime/api.go
-index b740601..2ff5f64 100644
+index de46303..2bf2bd9 100644
 --- a/runtime/api.go
 +++ b/runtime/api.go
-@@ -44,6 +44,8 @@ type TCRuntime interface {
+@@ -43,6 +43,8 @@ type TCRuntime interface {
  	Reconcile(localInterface string, sharedInterfaces []string, hostAddresses []netip.Addr) error
  	HealthCheck(localInterface string, sharedInterfaces []string, hostAddresses []netip.Addr) (bool, error)
  	RepairInfrastructure() (bool, error)
@@ -943,7 +943,7 @@ index b740601..2ff5f64 100644
  	AttachmentStateChanged(localInterface string, sharedInterfaces []string) (bool, error)
  	AttachmentDiagnostics() []core.AttachmentInfo
  	UpdateHostAddresses(hostAddresses []netip.Addr) error
-@@ -128,6 +130,10 @@ func (d *tcDataPlane) TCDiagnostics() core.TCDiagnostics {
+@@ -165,6 +167,10 @@ func (d *tcDataPlane) TCDiagnostics() core.TCDiagnostics {
  		info.RoutingPriority = d.routing.priority
  		info.RoutingSlot = d.routing.slot
  	}
@@ -954,7 +954,7 @@ index b740601..2ff5f64 100644
  	mode := ""
  	for _, attachment := range d.attachments {
  		if attachment.attachmentType == "" {
-@@ -162,6 +168,7 @@ func (d *tcDataPlane) TCDiagnostics() core.TCDiagnostics {
+@@ -216,6 +222,7 @@ func (d *tcDataPlane) TCDiagnostics() core.TCDiagnostics {
  		RetiredAttachmentCount:    len(d.retiredAttachments),
  		RetiredDeliveryCount:      len(d.retiredDeliveries),
  		Priority:                  d.priority,
@@ -962,7 +962,7 @@ index b740601..2ff5f64 100644
  		RequiresRebuild:           requiresRebuild,
  	}
  }
-@@ -174,6 +181,14 @@ func (d *tcDataPlane) HealthCheck(localInterface string, sharedInterfaces []stri
+@@ -228,6 +235,14 @@ func (d *tcDataPlane) HealthCheck(localInterface string, sharedInterfaces []stri
  	return d.healthCheck(localInterface, sharedInterfaces, hostAddresses)
  }
  
@@ -989,33 +989,18 @@ index b469b01..4bbc333 100644
 +// coreAttachTCXPositioned is the positioned variant used by head/tail.
 +var coreAttachTCXPositioned = core.AttachTCXPositioned
 diff --git a/runtime/tc_dataplane.go b/runtime/tc_dataplane.go
-index 341b1cb..fb9810c 100644
+index e373aeb..81d04b7 100644
 --- a/runtime/tc_dataplane.go
 +++ b/runtime/tc_dataplane.go
-@@ -29,6 +29,7 @@ const (
- )
- 
- var tcVethSequence atomic.Uint32
-+
- var tcxSupport atomic.Int32
- 
- const (
-@@ -113,9 +114,14 @@ type tcDeliveryLink struct {
- 	replyMTU          int
- 	redirectName      string
- 	deliveryName      string
-+	deliveryKind      string
- 	redirect          netlink.Link
- 	delivery          netlink.Link
- 	filter            *netlink.BpfFilter
-+	// returnLink / deliverLink hold the TCX attachments when the hook is not
-+	// on clsact. Exactly one of link and filter is set per hook.
-+	returnLink  tcxAttachedLink
-+	deliverLink tcxAttachedLink
- 	// deliveryMAC is the private end's address programmed into the backend
- 	// as every redirected frame's destination.
- 	deliveryMAC commonEBPF.MACAddress
-@@ -127,6 +133,7 @@ type tcDataPlane struct {
+@@ -123,6 +123,7 @@ type tcDeliveryLink struct {
+ 	replyMTU           int
+ 	redirectName       string
+ 	deliveryName       string
++	deliveryKind       string
+ 	redirect           netlink.Link
+ 	delivery           netlink.Link
+ 	filter             *netlink.BpfFilter
+@@ -137,6 +138,7 @@ type tcDataPlane struct {
  	replyMTU              int
  	access                sync.Mutex
  	backend               *commonEBPF.TCBackend
@@ -1023,18 +1008,20 @@ index 341b1cb..fb9810c 100644
  	routing               *tcPolicyRouting
  	delivery              *tcDeliveryLink
  	attachments           []*tcInterfaceAttachment
-@@ -142,6 +149,10 @@ type tcDataPlane struct {
+@@ -151,7 +153,11 @@ type tcDataPlane struct {
+ 	// hooks is nil in production. Tests set it to reconcile against synthetic
  	// interfaces, which is the only way to reach the ordering between releasing
  	// an attachment and taking the interface lock of the one that replaced it.
- 	hooks *tcDataPlaneHooks
+-	hooks *tcDataPlaneHooks
 +	// Probe fields: which half of RepairInfrastructure actually reported a
 +	// change. Diagnostics-only; they are not part of the data path.
 +	lastRoutingChanged  bool
 +	lastDeliveryChanged bool
++	hooks               *tcDataPlaneHooks
  }
  
  func (d *tcDataPlane) retainRetiredAttachment(attachment *tcInterfaceAttachment) {
-@@ -214,6 +225,9 @@ func startTCDataPlane(
+@@ -224,6 +230,9 @@ func startTCDataPlane(
  	namespace *TCNamespace,
  ) (*tcDataPlane, error) {
  	dataPlane := &tcDataPlane{backend: backend, sharedSourceMACPolicy: sharedSourceMACPolicy, priority: priority}
@@ -1044,12 +1031,10 @@ index 341b1cb..fb9810c 100644
  	dataPlane.namespace = namespace
  	dataPlane.enableIPv6 = enableIPv6
  	cleanup := func(startErr error) (*tcDataPlane, error) {
-@@ -528,6 +542,36 @@ func (a *tcInterfaceAttachment) attachSlotFilter(
+@@ -548,6 +557,34 @@ func (a *tcInterfaceAttachment) attachSlotFilter(
  	return attachFilter(link, identity.parent, programFD, identity.name, identity.handle, priority)
  }
  
-+// tcxPriorityOf returns the configured TCX order, falling back to the clsact
-+// filter priority when the caller left it unset.
 +// tcxAttach attaches through TCX, honoring an explicit chain position when
 +// tcx_priority is unset.
 +func tcxAttach(interfaceIndex int, attachType CiliumEBPF.AttachType, program *CiliumEBPF.Program, backend *commonEBPF.TCBackend, fallback uint16) (link.Link, error) {
@@ -1081,17 +1066,16 @@ index 341b1cb..fb9810c 100644
  func tcxUnsupportedError(err error) bool {
  	return err != nil && (errors.Is(err, CiliumEBPF.ErrNotSupported) ||
  		errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.ENOSYS) ||
-@@ -560,7 +604,8 @@ func attachTCXInterface(linkDevice netlink.Link, backend *commonEBPF.TCBackend,
+@@ -580,7 +617,7 @@ func attachTCXInterface(linkDevice netlink.Link, backend *commonEBPF.TCBackend,
  			continue
  		}
  		mainLink, icmpLink, err := attachTCXProgramPair(
 -			linkDevice.Attrs().Index, pair.attachType, pair.program, pair.icmpProgram, icmpEchoReplyEnabled, pair.role, priority,
-+			linkDevice.Attrs().Index, pair.attachType, pair.program, pair.icmpProgram, icmpEchoReplyEnabled, pair.role,
-+			backend, priority,
++			linkDevice.Attrs().Index, pair.attachType, pair.program, pair.icmpProgram, icmpEchoReplyEnabled, pair.role, backend, priority,
  		)
  		if err != nil {
  			return closeLinks(err)
-@@ -578,12 +623,13 @@ func attachTCXProgramPair(
+@@ -598,12 +635,13 @@ func attachTCXProgramPair(
  	icmpProgram *CiliumEBPF.Program,
  	icmpEnabled bool,
  	role string,
@@ -1106,7 +1090,7 @@ index 341b1cb..fb9810c 100644
  	if err != nil {
  		return nil, nil, err
  	}
-@@ -593,7 +639,7 @@ func attachTCXProgramPair(
+@@ -613,7 +651,7 @@ func attachTCXProgramPair(
  	if icmpProgram == nil {
  		return nil, nil, E.Errors(E.New("icmp_echo_reply ", role, " reply program is unavailable"), mainLink.Close())
  	}
@@ -1115,7 +1099,7 @@ index 341b1cb..fb9810c 100644
  	if err != nil {
  		return nil, nil, E.Errors(err, mainLink.Close())
  	}
-@@ -785,7 +831,7 @@ func updateTCXInterfaceAttachment(
+@@ -805,7 +843,7 @@ func updateTCXInterfaceAttachment(
  		added := false
  		if attached == nil {
  			var err error
@@ -1124,7 +1108,7 @@ index 341b1cb..fb9810c 100644
  			if err != nil {
  				return err
  			}
-@@ -818,7 +864,7 @@ func updateTCXInterfaceAttachment(
+@@ -838,7 +876,7 @@ func updateTCXInterfaceAttachment(
  				}
  				return startErr
  			}
@@ -1134,53 +1118,33 @@ index 341b1cb..fb9810c 100644
  				if added {
  					return E.Errors(err, closeTCXRoleLink(attachment, local))
 diff --git a/runtime/tc_delivery.go b/runtime/tc_delivery.go
-index f0438a6..93b9ce5 100644
+index e72336d..46e5787 100644
 --- a/runtime/tc_delivery.go
 +++ b/runtime/tc_delivery.go
-@@ -4,13 +4,16 @@ package runtime
+@@ -4,6 +4,7 @@ package runtime
  
  import (
  	"crypto/rand"
 +	"encoding/hex"
  	"errors"
--	"fmt"
+ 	"fmt"
  	"net"
- 	"os"
- 	"strings"
- 
-+	CiliumEBPF "github.com/cilium/ebpf"
-+
- 	commonEBPF "github.com/CHIZI-0618/sing-ebpf"
-+	intcore "github.com/CHIZI-0618/sing-ebpf/internal/core"
- 	"github.com/sagernet/netlink"
- 	E "github.com/sagernet/sing/common/exceptions"
- 	"golang.org/x/sys/unix"
-@@ -46,13 +49,34 @@ func tcDeliveryMACAddress(link netlink.Link) (commonEBPF.MACAddress, bool) {
+@@ -45,6 +46,54 @@ func tcDeliveryMACAddress(link netlink.Link) (commonEBPF.MACAddress, bool) {
+ 	return address, true
  }
  
- func nextTCVethNames() (string, string, error) {
-+	return nextTCDeliveryNames(DeliveryVeth)
-+}
-+
-+// nextTCDeliveryNames allocates the host and peer names of one delivery pair.
-+// Linux caps interface names at 15 characters, so "sing-box-veth-<random>"
++// nextTCDeliveryPairNames allocates the host and peer names of one delivery
++// pair. Linux caps interface names at 15 characters, so "sing-box-veth-<rand>"
 +// does not fit; the "sb-" prefix keeps the device kind readable within the
-+// limit. Only concrete kinds are named: "auto" is resolved into netkit or veth
-+// before this runs, so the name always matches what is mounted.
-+func nextTCDeliveryNames(kind string) (string, string, error) {
++// limit.
++func nextTCDeliveryPairNames(kind string) (string, string, error) {
 +	prefix := "sb-veth-"
 +	suffixLength := 6
 +	if kind == DeliveryNetkit || kind == DeliveryNetkitL3 {
 +		prefix = "sb-netkit-"
 +		suffixLength = 5
 +	}
- 	for range 1024 {
--		sequence := tcVethSequence.Add(1)
--		suffix := fmt.Sprintf("%04x%04x", uint32(os.Getpid())&0xffff, sequence&0xffff)
--		redirectName := "sbt" + suffix
--		deliveryName := "sbd" + suffix
--		if len(redirectName) > 15 || len(deliveryName) > 15 {
--			return "", "", E.New("TC eBPF delivery link name exceeds Linux limit")
++	for range 1024 {
 +		redirectSuffix, err := newTCDeliveryNameSuffix(suffixLength)
 +		if err != nil {
 +			return "", "", err
@@ -1193,13 +1157,22 @@ index f0438a6..93b9ce5 100644
 +		deliveryName := prefix + deliverySuffix
 +		if redirectName == deliveryName {
 +			continue
- 		}
- 		_, redirectErr := netlink.LinkByName(redirectName)
- 		_, deliveryErr := netlink.LinkByName(deliveryName)
-@@ -69,6 +93,77 @@ func nextTCVethNames() (string, string, error) {
- 	return "", "", E.New("unable to allocate TC eBPF delivery link name")
- }
- 
++		}
++		_, redirectErr := netlink.LinkByName(redirectName)
++		_, deliveryErr := netlink.LinkByName(deliveryName)
++		if tcLinkNotFound(redirectErr) && tcLinkNotFound(deliveryErr) {
++			return redirectName, deliveryName, nil
++		}
++		if redirectErr != nil && !tcLinkNotFound(redirectErr) {
++			return "", "", redirectErr
++		}
++		if deliveryErr != nil && !tcLinkNotFound(deliveryErr) {
++			return "", "", deliveryErr
++		}
++	}
++	return "", "", E.New("unable to allocate TC eBPF delivery link name")
++}
++
 +func newTCDeliveryNameSuffix(length int) (string, error) {
 +	raw := make([]byte, (length+1)/2)
 +	if _, err := rand.Read(raw); err != nil {
@@ -1208,77 +1181,14 @@ index f0438a6..93b9ce5 100644
 +	return hex.EncodeToString(raw)[:length], nil
 +}
 +
-+// attachTCDeliveryHook attaches one delivery hook, preferring TCX and falling
-+// back to clsact when TCX is unavailable on this kernel or hook. The delivery
-+// link is created on demand, so the hook order must follow the configured
-+// TCX position instead of always landing behind clsact programs.
-+func attachTCDeliveryHook(device netlink.Link, program *CiliumEBPF.Program, programFD int, name string,
-+	handle, priority uint16, backend *commonEBPF.TCBackend) (tcxAttachedLink, *netlink.BpfFilter, error) {
-+	if program != nil {
-+		attached, err := tcxAttach(device.Attrs().Index, CiliumEBPF.AttachTCXIngress, program, backend, priority)
-+		if err == nil {
-+			return attached, nil, nil
-+		}
-+		if !tcxUnsupportedError(err) && !errors.Is(err, intcore.ErrTCXOrderUnavailable) {
-+			return nil, nil, E.Cause(err, "attach TCX ", name)
-+		}
-+	}
-+	if err := ensureTCClsact(device); err != nil {
-+		return nil, nil, err
-+	}
-+	filter, err := attachTCFilter(device, netlink.HANDLE_MIN_INGRESS, programFD, name, handle, priority)
-+	if err != nil {
-+		return nil, nil, err
-+	}
-+	return nil, filter, nil
-+}
-+
-+func deliveryHookAttached(attached tcxAttachedLink, filter *netlink.BpfFilter, device netlink.Link,
-+	name string, handle, priority uint16) (bool, error) {
-+	if attached != nil {
-+		return tcxLinkAttached(attached, device.Attrs().Index, CiliumEBPF.AttachTCXIngress)
-+	}
-+	return tcFilterAttached(device, netlink.HANDLE_MIN_INGRESS, name, handle, priority)
-+}
-+
-+func closeTCDeliveryHook(attached *tcxAttachedLink, filter **netlink.BpfFilter) error {
-+	if *attached != nil {
-+		err := (*attached).Close()
-+		if err == nil {
-+			*attached = nil
-+		}
-+		return err
-+	}
-+	return detachTCFilterOwned(filter)
-+}
-+
-+func repairTCDeliveryHook(attached *tcxAttachedLink, filter **netlink.BpfFilter, device netlink.Link,
-+	program *CiliumEBPF.Program, programFD int, name string, handle, priority uint16,
-+	backend *commonEBPF.TCBackend) (bool, error) {
-+	live, err := deliveryHookAttached(*attached, *filter, device, name, handle, priority)
-+	if err != nil || live {
-+		return false, err
-+	}
-+	if *attached != nil {
-+		_ = (*attached).Close()
-+		*attached = nil
-+	}
-+	newLink, newFilter, err := attachTCDeliveryHook(device, program, programFD, name, handle, priority, backend)
-+	if err != nil {
-+		return false, err
-+	}
-+	*attached, *filter = newLink, newFilter
-+	return true, nil
-+}
-+
- // These settings are applied only inside the caller-owned private namespace.
- // Namespace destruction owns their lifetime; no host-global restore list exists.
- // tcNamespaceTimeWaitPath bounds TIME_WAIT sockets of the namespace that runs
+ func nextTCDeliveryNames() (string, string, error) {
+ 	for range 1024 {
+ 		sequence := tcVethSequence.Add(1)
 diff --git a/runtime/tc_delivery_link_netns_test.go b/runtime/tc_delivery_link_netns_test.go
-index 03778a4..42d23cb 100644
+index f2cc3aa..65fa50b 100644
 --- a/runtime/tc_delivery_link_netns_test.go
 +++ b/runtime/tc_delivery_link_netns_test.go
-@@ -23,7 +23,7 @@ func deliveryPairLeftBehind(t *testing.T) []string {
+@@ -289,7 +289,7 @@ func deliveryPairLeftBehind(t *testing.T) []string {
  	var leftBehind []string
  	for _, device := range links {
  		name := device.Attrs().Name
@@ -1338,241 +1248,192 @@ index 0000000..8543573
 +	}
 +}
 diff --git a/runtime/tc_isolated_delivery.go b/runtime/tc_isolated_delivery.go
-index ec73a31..6b5aa7d 100644
+index d791004..c12ab60 100644
 --- a/runtime/tc_isolated_delivery.go
 +++ b/runtime/tc_isolated_delivery.go
-@@ -52,10 +52,6 @@ func (d *tcDataPlane) inNamespace(block func() error) error {
+@@ -52,60 +52,68 @@ func (d *tcDataPlane) inNamespace(block func() error) error {
  }
  
  func (d *tcDataPlane) createIsolatedTCDeliveryLink() (*tcDeliveryLink, error) {
--	hostName, peerName, err := nextTCVethNames()
--	if err != nil {
--		return nil, err
+-	return selectTCDeliveryLink(d.createIsolatedTCDeliveryCandidate)
++	return selectTCDeliveryLink(d.deliveryKind, d.createIsolatedTCDeliveryCandidate)
+ }
+ 
+-func selectTCDeliveryLink(candidate func(string) (*tcDeliveryLink, error)) (*tcDeliveryLink, error) {
+-	preferred, preferredErr := candidate("netkit")
+-	if preferredErr == nil {
+-		preferred.deliverySelection = commonEBPF.BackendSelection{Requested: "netkit", Probed: "pass"}
+-		preferred.deliverySelection.Verify("netkit", "setup")
+-		return preferred, nil
 -	}
- 	hostAddress, err := newTCDeliveryHardwareAddress()
+-	if preferred != nil {
+-		if closeErr := preferred.Close(); closeErr != nil {
+-			return preferred, E.Errors(preferredErr, closeErr)
+-		}
++func selectTCDeliveryLink(requested string, candidate func(string) (*tcDeliveryLink, error)) (*tcDeliveryLink, error) {
++	preferred := DeliveryNetkit
++	switch requested {
++	case DeliveryVeth:
++		preferred = DeliveryVeth
++	case DeliveryNetkit, DeliveryNetkitL3:
++		preferred = requested
++	}
++	link, err := candidate(preferred)
++	if err == nil {
++		link.deliveryKind = preferred
++		link.deliverySelection = commonEBPF.BackendSelection{Requested: preferred, Probed: "pass"}
++		link.deliverySelection.Verify(preferred, "setup")
++		return link, nil
++	}
++	if link != nil {
++		if closeErr := link.Close(); closeErr != nil {
++			return link, E.Errors(err, closeErr)
++		}
++	}
++	if preferred == DeliveryVeth {
++		return nil, err
+ 	}
+-	fallback, fallbackErr := candidate("veth")
++	fallback, fallbackErr := candidate(DeliveryVeth)
+ 	if fallbackErr != nil {
+ 		if fallback != nil {
+ 			fallbackErr = E.Errors(fallbackErr, fallback.Close())
+ 			if !fallback.IsClosed() {
+-				return fallback, E.Errors(preferredErr, fallbackErr)
++				return fallback, E.Errors(err, fallbackErr)
+ 			}
+ 		}
+-		return nil, E.Errors(preferredErr, fallbackErr)
++		return nil, E.Errors(err, fallbackErr)
+ 	}
+-	fallback.deliverySelection = commonEBPF.BackendSelection{Requested: "netkit", Probed: "fail"}
+-	fallback.deliverySelection.Reject("netkit", "setup", "netkit_unavailable", preferredErr)
+-	fallback.deliverySelection.Verify("veth", "fallback")
++	fallback.deliveryKind = DeliveryVeth
++	fallback.deliverySelection = commonEBPF.BackendSelection{Requested: preferred, Probed: "fail"}
++	fallback.deliverySelection.Reject(preferred, "setup", "delivery_unavailable", err)
++	fallback.deliverySelection.Verify(DeliveryVeth, "fallback")
+ 	return fallback, nil
+ }
+ 
+ // A candidate owns its pair from successful creation onward, including when a
+ // later lookup or attachment fails. Only selectTCDeliveryLink releases it.
+ func (d *tcDataPlane) createIsolatedTCDeliveryCandidate(kind string) (*tcDeliveryLink, error) {
+-	hostName, peerName, err := nextTCDeliveryNames()
++	hostName, peerName, err := nextTCDeliveryPairNames(kind)
  	if err != nil {
- 		return nil, E.Cause(err, "generate TC eBPF redirect link address")
-@@ -70,20 +66,22 @@ func (d *tcDataPlane) createIsolatedTCDeliveryLink() (*tcDeliveryLink, error) {
- 		n.access.RUnlock()
+ 		return nil, err
+ 	}
+-	n := d.namespace
+-	var device netlink.Link = &netlink.GenericLink{LinkAttrs: netlink.LinkAttrs{Name: hostName}, LinkType: kind}
+-	if kind == "veth" {
+-		hostAddress, addressErr := newTCDeliveryHardwareAddress()
+-		if addressErr != nil {
+-			return nil, E.Cause(addressErr, "generate TC eBPF redirect link address")
+-		}
+-		peerAddress, addressErr := newTCDeliveryHardwareAddress()
+-		if addressErr != nil {
+-			return nil, E.Cause(addressErr, "generate TC eBPF delivery link address")
++	var hostAddress, peerAddress net.HardwareAddr
++	if kind != DeliveryNetkitL3 {
++		hostAddress, err = newTCDeliveryHardwareAddress()
++		if err != nil {
++			return nil, E.Cause(err, "generate TC eBPF redirect link address")
+ 		}
+-		device = &netlink.Veth{
+-			LinkAttrs: netlink.LinkAttrs{Name: hostName, MTU: 65535, HardwareAddr: hostAddress},
+-			PeerName:  peerName, PeerHardwareAddr: peerAddress, PeerNamespace: netlink.NsFd(n.handle),
++		peerAddress, err = newTCDeliveryHardwareAddress()
++		if err != nil {
++			return nil, E.Cause(err, "generate TC eBPF delivery link address")
+ 		}
+ 	}
++	n := d.namespace
+ 	udevSettle := beginTCUdevSettle(hostName)
+ 	n.access.RLock()
+ 	if !n.open {
+@@ -113,25 +121,21 @@ func (d *tcDataPlane) createIsolatedTCDeliveryCandidate(kind string) (*tcDeliver
+ 		udevSettle.close()
  		return nil, os.ErrClosed
  	}
--	veth := &netlink.Veth{
--		LinkAttrs:        netlink.LinkAttrs{Name: hostName, MTU: 65535, HardwareAddr: hostAddress},
--		PeerName:         peerName,
--		PeerHardwareAddr: peerAddress,
--		PeerNamespace:    netlink.NsFd(n.handle),
-+	// Names follow the pair that is actually created: "auto" is resolved into
-+	// netkit or veth before any name is handed out.
-+	createPair := func() (netlink.Link, string, string, string, error) {
-+		if d.deliveryKind == DeliveryAuto {
-+			return createTCDeliveryPairAuto(hostAddress, peerAddress, int(n.handle), deliveryMTU(d.replyMTU))
-+		}
-+		return createTCDeliveryPairWithNames(d.deliveryKind, hostAddress, peerAddress, int(n.handle), deliveryMTU(d.replyMTU))
- 	}
--	udevSettle := beginTCUdevSettle(hostName)
--	err = netlink.LinkAdd(veth)
-+	created, actualKind, hostName, peerName, err := createPair()
+-	if kind == "netkit" {
+-		err = addTCNetkitPair(hostName, peerName, int(n.handle))
+-	} else {
+-		err = netlink.LinkAdd(device)
+-	}
++	created, actualKind, err := createTCDeliveryPair(kind, hostName, peerName, hostAddress, peerAddress, int(n.handle), deliveryMTU(d.replyMTU))
  	n.access.RUnlock()
  	if err != nil {
--		udevSettle.close()
--		return nil, E.Cause(err, "create isolated TC veth (CONFIG_VETH and CAP_NET_ADMIN required)")
-+		return nil, E.Cause(err, "create isolated TC delivery link (CONFIG_VETH/CONFIG_NETKIT and CAP_NET_ADMIN required)")
+ 		udevSettle.close()
+ 		return nil, E.Cause(err, "create isolated TC ", kind, " pair")
  	}
--	owner := &tcDeliveryLink{namespace: n, redirectName: hostName, deliveryName: peerName, redirect: veth, enableIPv6: d.enableIPv6, replyMTU: d.replyMTU}
-+	owner := &tcDeliveryLink{namespace: n, redirectName: hostName, deliveryName: peerName,
+ 	owner := &tcDeliveryLink{namespace: n, redirectName: hostName, deliveryName: peerName,
+-		redirect: device, enableIPv6: d.enableIPv6, replyMTU: d.replyMTU}
 +		redirect: created, deliveryKind: actualKind, enableIPv6: d.enableIPv6, replyMTU: d.replyMTU}
-+	_ = created
- 	cleanup := func(cause error) (*tcDeliveryLink, error) {
- 		err := E.Errors(cause, owner.Close())
- 		if owner.IsClosed() {
-@@ -91,22 +89,17 @@ func (d *tcDataPlane) createIsolatedTCDeliveryLink() (*tcDeliveryLink, error) {
- 		}
+ 	// udev may change addresses and sysctls on either type of host link.
+ 	udevSettle.wait(tcUdevSettleTimeout)
+ 	host, err := d.linkByName()(hostName)
+ 	if err != nil {
+ 		return owner, E.Cause(err, "find TC eBPF redirect link")
+ 	}
+-	if kind == "netkit" && host.Type() != "netkit" {
++	if (kind == "netkit" || kind == DeliveryNetkitL3) && host.Type() != "netkit" {
+ 		return owner, E.New("netkit candidate created link type ", host.Type())
+ 	}
+ 	owner.redirect = host
+@@ -191,7 +195,7 @@ func (d *tcDataPlane) createIsolatedTCDeliveryCandidate(kind string) (*tcDeliver
  		return owner, err
- 	}
--	// udev applies link policy and sysctls to the new host end; configuring it
--	// before udev has finished would be undone moments later.
--	udevSettle.wait(tcUdevSettleTimeout)
- 	owner.redirect, err = d.linkByName()(hostName)
- 	if err != nil {
--		owner.redirect = veth
-+		owner.redirect = created
- 		return cleanup(E.Cause(err, "find TC eBPF redirect link"))
- 	}
- 	if err = netlink.LinkSetUp(owner.redirect); err != nil {
- 		return cleanup(err)
- 	}
--	if err = ensureTCClsact(owner.redirect); err != nil {
--		return cleanup(err)
--	}
--	owner.returnFilter, err = attachTCFilter(owner.redirect, netlink.HANDLE_MIN_INGRESS,
--		rawTCBackend(d.backend).IsolatedReturnProgramFD(), "sb_tc_return", tcReturnFilterHandle, d.priority)
-+	owner.returnLink, owner.returnFilter, err = attachTCDeliveryHook(owner.redirect,
-+		rawTCBackend(d.backend).IsolatedReturnProgram(), rawTCBackend(d.backend).IsolatedReturnProgramFD(),
-+		"sb_tc_return", tcReturnFilterHandle, d.priority, d.backend)
- 	if err != nil {
- 		return cleanup(err)
- 	}
-@@ -145,15 +138,22 @@ func (d *tcDataPlane) createIsolatedTCDeliveryLink() (*tcDeliveryLink, error) {
- 		if owner.udpLookupMode == "" {
- 			owner.udpLookupMode = d.backend.UDPListenerLookupMode()
- 		}
--		owner.filter, err = attachTCFilter(owner.delivery, netlink.HANDLE_MIN_INGRESS,
--			deliveryProgramFD, "sb_tc_deliver", tcDeliveryFilterHandle, d.priority)
-+		if owner.udpLookupMode == "sk_lookup" {
-+			// SK_LOOKUP 感知的 delivery 程序只走 clsact，不参与 TCX 排序。
-+			owner.filter, err = attachTCFilter(owner.delivery, netlink.HANDLE_MIN_INGRESS,
-+				deliveryProgramFD, "sb_tc_deliver", tcDeliveryFilterHandle, d.priority)
-+		} else {
-+			owner.deliverLink, owner.filter, err = attachTCDeliveryHook(owner.delivery,
-+				rawTCBackend(d.backend).DeliveryIngressProgram(), deliveryProgramFD,
-+				"sb_tc_deliver", tcDeliveryFilterHandle, d.priority, d.backend)
-+		}
- 		return err
- 	})
- 	if err != nil {
- 		return cleanup(E.Cause(err, "configure TC namespace"))
  	}
  	mac, valid := tcDeliveryMACAddress(owner.delivery)
 -	if !valid {
 +	if !valid && owner.deliveryKind != DeliveryNetkitL3 {
- 		return cleanup(E.New("invalid TC namespace peer MAC"))
+ 		return owner, E.New("invalid TC namespace peer MAC")
  	}
  	if err = d.backend.SetDeliveryInterface(uint32(owner.redirect.Attrs().Index), mac); err != nil {
-@@ -255,24 +255,30 @@ func (d *tcDeliveryLink) configureIsolatedPeer(repair bool) (bool, error) {
- 				}
- 			}
- 		}
--		wantNeighbor := netlink.Neigh{LinkIndex: d.delivery.Attrs().Index, Family: family,
--			State: netlink.NUD_PERMANENT, IP: gateway, HardwareAddr: d.redirect.Attrs().HardwareAddr}
--		neighbors, err := netlink.NeighList(wantNeighbor.LinkIndex, family)
--		if err != nil {
--			return false, err
--		}
--		found = false
--		for _, current := range neighbors {
--			if current.IP.Equal(gateway) && current.State == netlink.NUD_PERMANENT && bytes.Equal(current.HardwareAddr, wantNeighbor.HardwareAddr) {
--				found = true
--				break
-+		// netkit-l3 carries raw IP: there is no Ethernet frame, no ARP and
-+		// therefore no neighbor entry to install or check. Comparing a
-+		// permanent neighbor against a zero hardware address would report
-+		// the link unhealthy on every pass and re-create it each second.
-+		if d.deliveryKind != DeliveryNetkitL3 {
-+			wantNeighbor := netlink.Neigh{LinkIndex: d.delivery.Attrs().Index, Family: family,
-+				State: netlink.NUD_PERMANENT, IP: gateway, HardwareAddr: d.redirect.Attrs().HardwareAddr}
-+			neighbors, err := netlink.NeighList(wantNeighbor.LinkIndex, family)
-+			if err != nil {
-+				return false, err
- 			}
--		}
--		if !found {
--			healthy = false
--			if repair {
--				if err = netlink.NeighSet(&wantNeighbor); err != nil {
--					return false, err
-+			found = false
-+			for _, current := range neighbors {
-+				if current.IP.Equal(gateway) && current.State == netlink.NUD_PERMANENT && bytes.Equal(current.HardwareAddr, wantNeighbor.HardwareAddr) {
-+					found = true
-+					break
-+				}
-+			}
-+			if !found {
-+				healthy = false
-+				if repair {
-+					if err = netlink.NeighSet(&wantNeighbor); err != nil {
-+						return false, err
-+					}
- 				}
- 			}
- 		}
-@@ -340,7 +346,9 @@ func (d *tcDeliveryLink) healthyIsolated(priority uint16) (bool, error) {
+@@ -378,8 +382,10 @@ func (d *tcDeliveryLink) healthyIsolated(priority uint16) (bool, error) {
  	if d.redirect.Attrs().Flags&net.FlagUp == 0 {
  		return false, nil
  	}
 -	if mac, valid := tcDeliveryMACAddress(d.delivery); !valid || mac != d.deliveryMAC {
-+	if mac, valid := tcDeliveryMACAddress(d.delivery); valid && mac != d.deliveryMAC {
-+		return false, nil
-+	} else if !valid && d.deliveryKind != DeliveryNetkitL3 {
- 		return false, nil
+-		return false, nil
++	if d.deliveryKind != DeliveryNetkitL3 {
++		if mac, valid := tcDeliveryMACAddress(d.delivery); !valid || mac != d.deliveryMAC {
++			return false, nil
++		}
  	}
- 	live, err = tcFilterAttached(d.redirect, netlink.HANDLE_MIN_INGRESS, "sb_tc_return", tcReturnFilterHandle, priority)
-@@ -379,7 +387,9 @@ func (d *tcDeliveryLink) repairIsolated(backend *commonEBPF.TCBackend, priority
+ 	if d.hookSelection.Selected == "clsact" {
+ 		live, err = tcFilterAttached(d.redirect, netlink.HANDLE_MIN_INGRESS, "sb_tc_return", tcReturnFilterHandle, priority)
+@@ -430,16 +436,18 @@ func (d *tcDeliveryLink) repairIsolated(backend *commonEBPF.TCBackend, priority
+ 	changed := false
  	// Anything that changes the private end's address after creation leaves
  	// the backend addressing frames to a MAC the interface no longer accepts.
- 	mac, valid := tcDeliveryMACAddress(d.delivery)
+-	mac, valid := tcDeliveryMACAddress(d.delivery)
 -	if !valid {
-+	// netkit-l3 carries raw IP: the peer has no hardware address by design, so
-+	// a missing MAC is not a reason to rebuild the link every pass.
-+	if !valid && d.deliveryKind != DeliveryNetkitL3 {
- 		return false, true, nil
- 	}
- 	if mac != d.deliveryMAC {
-@@ -395,22 +405,12 @@ func (d *tcDeliveryLink) repairIsolated(backend *commonEBPF.TCBackend, priority
- 		}
- 		changed = true
- 	}
--	repairFilter := func(link netlink.Link, name string, handle uint16, fd int, target **netlink.BpfFilter) error {
--		attached, err := tcFilterAttached(link, netlink.HANDLE_MIN_INGRESS, name, handle, priority)
--		if err != nil || attached {
--			return err
--		}
--		if err = ensureTCClsact(link); err != nil {
--			return err
--		}
--		*target, err = attachTCFilter(link, netlink.HANDLE_MIN_INGRESS, fd, name, handle, priority)
--		if err == nil {
--			changed = true
--		}
--		return err
+-		return false, true, nil
 -	}
--	if err = repairFilter(d.redirect, "sb_tc_return", tcReturnFilterHandle, rawTCBackend(backend).IsolatedReturnProgramFD(), &d.returnFilter); err != nil {
-+	if repaired, err := repairTCDeliveryHook(&d.returnLink, &d.returnFilter, d.redirect,
-+		rawTCBackend(backend).IsolatedReturnProgram(), rawTCBackend(backend).IsolatedReturnProgramFD(),
-+		"sb_tc_return", tcReturnFilterHandle, priority, backend); err != nil {
- 		return changed, false, err
-+	} else {
-+		changed = changed || repaired
- 	}
- 	err = d.namespace.with(func() error {
- 		healthy, err := d.configureIsolatedPeer(true)
-@@ -418,21 +418,27 @@ func (d *tcDeliveryLink) repairIsolated(backend *commonEBPF.TCBackend, priority
- 		if err != nil {
- 			return err
+-	if mac != d.deliveryMAC {
+-		if err = backend.SetDeliveryInterface(uint32(d.redirect.Attrs().Index), mac); err != nil {
+-			return false, false, E.Cause(err, "update TC eBPF delivery address")
++	if d.deliveryKind != DeliveryNetkitL3 {
++		mac, valid := tcDeliveryMACAddress(d.delivery)
++		if !valid {
++			return false, true, nil
++		}
++		if mac != d.deliveryMAC {
++			if err = backend.SetDeliveryInterface(uint32(d.redirect.Attrs().Index), mac); err != nil {
++				return false, false, E.Cause(err, "update TC eBPF delivery address")
++			}
++			d.deliveryMAC = mac
++			changed = true
  		}
--		deliveryProgramFD := rawTCBackend(backend).DeliveryIngressProgramFD()
-+		program := rawTCBackend(backend).DeliveryIngressProgram()
-+		programFD := rawTCBackend(backend).DeliveryIngressProgramFD()
- 		if d.udpLookupLink != nil {
--			deliveryProgramFD = rawTCBackend(backend).DeliveryIngressSKLookupProgramFD()
-+			// SK_LOOKUP 模式下 delivery 程序只在 clsact 上，没有 TCX link。
-+			program = nil
-+			programFD = rawTCBackend(backend).DeliveryIngressSKLookupProgramFD()
- 		}
--		return repairFilter(d.delivery, "sb_tc_deliver", tcDeliveryFilterHandle, deliveryProgramFD, &d.filter)
-+		repaired, err := repairTCDeliveryHook(&d.deliverLink, &d.filter, d.delivery,
-+			program, programFD, "sb_tc_deliver", tcDeliveryFilterHandle, priority, backend)
-+		changed = changed || repaired
-+		return err
- 	})
- 	return changed, false, err
- }
- 
- func (d *tcDeliveryLink) closeIsolated() error {
--	if err := detachTCFilterOwned(&d.returnFilter); err != nil {
-+	if err := closeTCDeliveryHook(&d.returnLink, &d.returnFilter); err != nil {
- 		return err
+-		d.deliveryMAC = mac
+-		changed = true
  	}
--	if d.filter != nil {
--		if err := d.namespace.with(func() error { return detachTCFilterOwned(&d.filter) }); err != nil {
-+	if d.deliverLink != nil || d.filter != nil {
-+		if err := d.namespace.with(func() error { return closeTCDeliveryHook(&d.deliverLink, &d.filter) }); err != nil {
- 			return err
- 		}
- 	}
+ 	if d.redirect.Attrs().Flags&net.FlagUp == 0 {
+ 		if err = netlink.LinkSetUp(d.redirect); err != nil {
 diff --git a/runtime/tc_netkit.go b/runtime/tc_netkit.go
 new file mode 100644
-index 0000000..4dce9d9
+index 0000000..1183198
 --- /dev/null
 +++ b/runtime/tc_netkit.go
 @@ -0,0 +1,195 @@
@@ -1679,7 +1540,7 @@ index 0000000..4dce9d9
 +// builds it. The names carry the kind that is actually created, so "auto" has
 +// to be resolved into a concrete kind first.
 +func createTCDeliveryPairWithNames(kind string, hostAddress, peerAddress net.HardwareAddr, namespaceFD, mtu int) (netlink.Link, string, string, string, error) {
-+	hostName, peerName, err := nextTCDeliveryNames(kind)
++	hostName, peerName, err := nextTCDeliveryPairNames(kind)
 +	if err != nil {
 +		return nil, "", "", "", err
 +	}

@@ -14,29 +14,45 @@
 
 ---
 
-## 0. 基准：`b0f6c31d` / 模块 `639f5b7a`（2026-12-07，版本 `1.15.0-alpha.15`）
+## 0. 基准：`bce94e18` / 模块 `2daaa6dc`（2026-12-08，版本 `1.15.0-alpha.17`）
 
 `ci/pins.env` 现在是：
 
 | 固定点 | commit | 内容 |
 | --- | --- | --- |
-| `SING_BOX_COMMIT` | `b0f6c31d` `update sing-ebpf UDP lifecycle` | 3 个 commit / 17 个文件：**UDP 批量与查找诊断**（`adapter/ebpf.go`、`oob_batch*.go`、`started_service.proto`、schema 33 → 36）、UDP delivery/lifecycle 跟模块对齐（`udp_nat.go`、`listener.go`、`lifecycle_start.go`）、`docs/configuration/inbound/ebpf.md`。版本仍是 `alpha.15`。**1 处冲突**（`adapter/ebpf.go`：上游加 `UDPListenerLookupMode/Fallback`，我们补回 `DeliveryKind`） |
-| `MODULE_COMMIT` | `639f5b7a` `avoid steady-state UDP mirror updates` | 3 个 commit / 27 个文件：**新增可选 UDP SK_LOOKUP delivery**（`native/tc.bpf.c` +68、`tc_isolation.h` +59、新的 `DeliveryIngressSKLookup` / `sb_udp_lookup` 程序）、减少 UDP delivery 的 map 查找、稳态下不再刷新 UDP mirror。**4 处冲突**，见下 |
+| `SING_BOX_COMMIT` | `bce94e18` `Expose cgroup UDP maintenance costs and backend state` | 约 150 个 commit / 142 个文件：eBPF 侧把 UDP reclaim 改成有界/事件驱动、TCX 与 delivery 选择对齐模块、新增 `selections` 诊断；非 eBPF 侧一次性收了 Go 1.27、tailscale 1.106.3、QUIC 编解码统一等。**版本升到 `alpha.17`**。我们的补丁 1 处冲突（`protocol/ebpf/inbound.go`） |
+| `MODULE_COMMIT` | `2daaa6dc` `Describe UDP maintenance diagnostics and observer memory costs` | **110 个文件 / +8164 −1103**：上游重写 delivery 选择（`selectTCDeliveryLink`：netkit 优先、失败回退 veth，并新增 netkit 原生钩子 `attachNativeDelivery`）、`selections` 诊断框架、有界 UDP reclaim、socket 生命周期适配器。4 处冲突，见下 |
 
 **7.3 兼容不变**：cilium `862b60f` 含 `64d4fa2`“parse and split 7.3 verifier errors”，
 Linux 7.3 的 `Reason:/Suggestion:` 结构化报告能被正确拆分。
 
-**这一跳的 4 处模块冲突**（我们的 `deliveryKind`/TCX 钩子 vs 上游的 UDP SK_LOOKUP）：
+**这一跳最大的事：我们把 `delivery` 选项移植到了上游新的 delivery 选择框架上。**
 
-| 文件 | 两边 | 合并结果 |
-| --- | --- | --- |
-| `internal/core/diagnostics.go` | 上游加 `UDPListenerLookupMode/Fallback`；我们加 `DeliveryKind` | 两边的字段都保留 |
-| `runtime/api.go` | 同上（`TCDiagnostics` 字面量） | 两边的赋值都保留 |
-| `runtime/tc_dataplane.go` | 上游加 `udpLookupLink/Mode/Fallback`；我们加 `deliveryKind`、`returnLink`/`deliverLink` | 全部保留 |
-| `runtime/tc_isolated_delivery.go` | 上游用 `attachTCFilter` + SK_LOOKUP 的 `link.AttachNetNs`；我们用 `attachTCDeliveryHook` / `repairTCDeliveryHook` | SK_LOOKUP 命中时强制走 clsact（TCX 不承载该程序），其余情况仍走我们的 TCX 优先钩子；repair 时按 `udpLookupLink != nil` 选 SK 程序的 FD |
+上游把“创建 veth/netkit + 挂 delivery 钩子”整体重写成 `selectTCDeliveryLink`（默认 netkit
+优先、失败回退 veth），并且明确不实现 netkit L3（注释：L3 只省邻居表，still Ethernet-framed）。
+我们的 `delivery: veth|netkit|netkit-l3|auto` 需要按新框架重做：
 
-这四处用 `git merge-file`（ours = 打上我们补丁的旧 base，base = 旧 base，theirs = 新上游）做的三方合并，
-比 `git apply -3` 的冲突块更干净——后者的 ours/theirs 方向在结构体重排时很容易看反。
+| 我们的能力 | 移植后 |
+| --- | --- |
+| `delivery: veth` | 只试 veth 候选，不回退 |
+| `delivery: netkit` / `netkit-l3` | 先试该 kind，失败回退 veth |
+| `delivery: auto` / 空 | 上游默认行为（netkit → veth） |
+| 实际 kind 诊断 | `deliverySelection` + `tcDeliveryLink.deliveryKind`，`TCDiagnostics.DeliveryKind` 继续输出 |
+| netkit-l3（无 MAC/ARP） | 仍用 `addNetkitPair(..., netkitModeL3)` 创建；`tcDeliveryMACAddress` 无效时不再报错，`healthyIsolated`/`repairIsolated` 跳过 MAC 校验 |
+| 设备命名 `sb-veth-*` / `sb-netkit-*` | 新 `nextTCDeliveryPairNames(kind)`，上游原来的 `sbt*/sbd*` 保留未用 |
+| `tools ebpf status --delivery`、`LastRepair()`、MTU 收敛到 1500+ | 原样保留（`tc_netkit.go`、`runtime/api.go`、`tc_reconcile.go`） |
+| `tcx_position`（head/tail） | `tcxAttach`/`tcxPriorityOf` 重新加回，公共接口的 TCX 挂载仍受控；私有 delivery 钩子由上游的 `attachIsolatedHooks` 负责（netkit 原生 / TCX / clsact 三级回退） |
+
+实现上放弃了我们旧的 `attachTCDeliveryHook`/`repairTCDeliveryHook`（上游 `tc_delivery_hooks.go`
+已经覆盖同样的三级回退，而且还多了 netkit 原生钩子），只保留 `deliveryKind` 的传递与 L3 分支。
+模块补丁因此从 1785 行降到 **1646 行 / 63 hunks**。
+
+### 最近两跳
+
+| 固定点 | 内容 |
+| --- | --- |
+| `b0f6c31d` / `639f5b7a` | UDP 批量与查找诊断（schema 36）、模块新增可选 UDP SK_LOOKUP delivery；4 处合并 |
+| `177d4978` / `6faf6a37` | TC assignment 查找诊断、减少 TC UDP 批量状态重复计算；零冲突 |
 
 **`d7ba41eb` 那跳留下的四处 diagnostics 冲突与后续修复**，仍然有效，记在这里备查：
 
@@ -88,9 +104,9 @@ link: github.com/sagernet/sing-box/service/oomkiller: invalid reference to encod
 
 `SelfBypass.RegisterSocket` / `UnregisterSocket` / `FallbackReason` / `RemoveAssignmentIfMatch` /
 `LastRepair` / `DeliveryKind` 和按次统计的 UDP admission 计数（token / peer / recovery）在
-`639f5b7a` 里都还在，补丁不需要额外接口。
+`2daaa6dc` 里都还在，补丁不需要额外接口。
 
-组装结果已实测编译通过：`b0f6c31d` + 两份补丁 + `go mod replace ./module`，
+组装结果已实测编译通过：`bce94e18` + 两份补丁 + `go mod replace ./module`，
 `-tags with_ebpf,with_clash_api,with_quic,with_utls,with_gvisor,with_wireguard,badlinkname`，
 `-ldflags "-checklinkname=0 …"`；`sing-box check` 用带 `bypass_process` / `netkit-l3` /
 `socket_assign` 的配置跑通，非法 `delivery` 与非法 `tcx_position` 仍然被拒。
