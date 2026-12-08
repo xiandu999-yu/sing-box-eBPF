@@ -1117,6 +1117,46 @@ index e373aeb..81d04b7 100644
  			if err != nil {
  				if added {
  					return E.Errors(err, closeTCXRoleLink(attachment, local))
+diff --git a/runtime/tc_dataplane_test.go b/runtime/tc_dataplane_test.go
+index c21b1b1..e7630ba 100644
+--- a/runtime/tc_dataplane_test.go
++++ b/runtime/tc_dataplane_test.go
+@@ -168,7 +168,7 @@ func TestTCDeliverySelectionFallsBackToVeth(t *testing.T) {
+ 	preferredErr := errors.New("netkit is unavailable")
+ 	preferred := &tcDeliveryLink{}
+ 	fallback := &tcDeliveryLink{}
+-	selected, err := selectTCDeliveryLink(func(kind string) (*tcDeliveryLink, error) {
++	selected, err := selectTCDeliveryLink(DeliveryAuto, func(kind string) (*tcDeliveryLink, error) {
+ 		if kind == "netkit" {
+ 			return preferred, preferredErr
+ 		}
+@@ -189,7 +189,7 @@ func TestTCDeliverySelectionRetainsFailedCleanupOwner(t *testing.T) {
+ 	owner := &tcDeliveryLink{namespace: &TCNamespace{}, filter: &netlink.BpfFilter{}}
+ 	wantErr := errors.New("netkit attach failed")
+ 	attempts := 0
+-	selected, err := selectTCDeliveryLink(func(kind string) (*tcDeliveryLink, error) {
++	selected, err := selectTCDeliveryLink(DeliveryAuto, func(kind string) (*tcDeliveryLink, error) {
+ 		attempts++
+ 		if kind != "netkit" {
+ 			t.Fatal("fallback attempted before candidate cleanup succeeded")
+@@ -203,7 +203,7 @@ func TestTCDeliverySelectionRetainsFailedCleanupOwner(t *testing.T) {
+ 
+ func TestTCDeliverySelectionRetainsFailedFallbackOwner(t *testing.T) {
+ 	owner := &tcDeliveryLink{namespace: &TCNamespace{}, filter: &netlink.BpfFilter{}}
+-	selected, err := selectTCDeliveryLink(func(kind string) (*tcDeliveryLink, error) {
++	selected, err := selectTCDeliveryLink(DeliveryAuto, func(kind string) (*tcDeliveryLink, error) {
+ 		if kind == "netkit" {
+ 			return nil, unix.EOPNOTSUPP
+ 		}
+@@ -216,7 +216,7 @@ func TestTCDeliverySelectionRetainsFailedFallbackOwner(t *testing.T) {
+ 
+ func TestTCDeliverySelectionPrefersNetkit(t *testing.T) {
+ 	owner := &tcDeliveryLink{}
+-	selected, err := selectTCDeliveryLink(func(kind string) (*tcDeliveryLink, error) {
++	selected, err := selectTCDeliveryLink(DeliveryAuto, func(kind string) (*tcDeliveryLink, error) {
+ 		if kind != "netkit" {
+ 			t.Fatal("veth attempted after successful netkit setup")
+ 		}
 diff --git a/runtime/tc_delivery.go b/runtime/tc_delivery.go
 index e72336d..46e5787 100644
 --- a/runtime/tc_delivery.go
@@ -1185,9 +1225,18 @@ index e72336d..46e5787 100644
  	for range 1024 {
  		sequence := tcVethSequence.Add(1)
 diff --git a/runtime/tc_delivery_link_netns_test.go b/runtime/tc_delivery_link_netns_test.go
-index f2cc3aa..65fa50b 100644
+index f2cc3aa..53dfd6e 100644
 --- a/runtime/tc_delivery_link_netns_test.go
 +++ b/runtime/tc_delivery_link_netns_test.go
+@@ -239,7 +239,7 @@ func TestTCNetkitSetupFallbackIntegration(t *testing.T) {
+ 	d := &tcDataPlane{namespace: n, backend: backend, priority: defaultTCPriority, replyMTU: 1500}
+ 	var candidate *tcDeliveryLink
+ 	injected := errors.New("injected netkit setup failure")
+-	selected, err := selectTCDeliveryLink(func(kind string) (*tcDeliveryLink, error) {
++	selected, err := selectTCDeliveryLink(DeliveryAuto, func(kind string) (*tcDeliveryLink, error) {
+ 		owner, createErr := d.createIsolatedTCDeliveryCandidate(kind)
+ 		if kind == "netkit" {
+ 			if createErr != nil {
 @@ -289,7 +289,7 @@ func deliveryPairLeftBehind(t *testing.T) []string {
  	var leftBehind []string
  	for _, device := range links {
@@ -1248,10 +1297,10 @@ index 0000000..8543573
 +	}
 +}
 diff --git a/runtime/tc_isolated_delivery.go b/runtime/tc_isolated_delivery.go
-index d791004..c12ab60 100644
+index d791004..47cb919 100644
 --- a/runtime/tc_isolated_delivery.go
 +++ b/runtime/tc_isolated_delivery.go
-@@ -52,60 +52,68 @@ func (d *tcDataPlane) inNamespace(block func() error) error {
+@@ -52,60 +52,72 @@ func (d *tcDataPlane) inNamespace(block func() error) error {
  }
  
  func (d *tcDataPlane) createIsolatedTCDeliveryLink() (*tcDeliveryLink, error) {
@@ -1309,9 +1358,13 @@ index d791004..c12ab60 100644
 -	fallback.deliverySelection = commonEBPF.BackendSelection{Requested: "netkit", Probed: "fail"}
 -	fallback.deliverySelection.Reject("netkit", "setup", "netkit_unavailable", preferredErr)
 -	fallback.deliverySelection.Verify("veth", "fallback")
++	fallbackReason := "netkit_unavailable"
++	if preferred == DeliveryNetkitL3 {
++		fallbackReason = "netkit_l3_unavailable"
++	}
 +	fallback.deliveryKind = DeliveryVeth
 +	fallback.deliverySelection = commonEBPF.BackendSelection{Requested: preferred, Probed: "fail"}
-+	fallback.deliverySelection.Reject(preferred, "setup", "delivery_unavailable", err)
++	fallback.deliverySelection.Reject(preferred, "setup", fallbackReason, err)
 +	fallback.deliverySelection.Verify(DeliveryVeth, "fallback")
  	return fallback, nil
  }
@@ -1352,7 +1405,7 @@ index d791004..c12ab60 100644
  	udevSettle := beginTCUdevSettle(hostName)
  	n.access.RLock()
  	if !n.open {
-@@ -113,25 +121,21 @@ func (d *tcDataPlane) createIsolatedTCDeliveryCandidate(kind string) (*tcDeliver
+@@ -113,25 +125,21 @@ func (d *tcDataPlane) createIsolatedTCDeliveryCandidate(kind string) (*tcDeliver
  		udevSettle.close()
  		return nil, os.ErrClosed
  	}
@@ -1381,7 +1434,7 @@ index d791004..c12ab60 100644
  		return owner, E.New("netkit candidate created link type ", host.Type())
  	}
  	owner.redirect = host
-@@ -191,7 +195,7 @@ func (d *tcDataPlane) createIsolatedTCDeliveryCandidate(kind string) (*tcDeliver
+@@ -191,7 +199,7 @@ func (d *tcDataPlane) createIsolatedTCDeliveryCandidate(kind string) (*tcDeliver
  		return owner, err
  	}
  	mac, valid := tcDeliveryMACAddress(owner.delivery)
@@ -1390,7 +1443,7 @@ index d791004..c12ab60 100644
  		return owner, E.New("invalid TC namespace peer MAC")
  	}
  	if err = d.backend.SetDeliveryInterface(uint32(owner.redirect.Attrs().Index), mac); err != nil {
-@@ -378,8 +382,10 @@ func (d *tcDeliveryLink) healthyIsolated(priority uint16) (bool, error) {
+@@ -378,8 +386,10 @@ func (d *tcDeliveryLink) healthyIsolated(priority uint16) (bool, error) {
  	if d.redirect.Attrs().Flags&net.FlagUp == 0 {
  		return false, nil
  	}
@@ -1403,7 +1456,7 @@ index d791004..c12ab60 100644
  	}
  	if d.hookSelection.Selected == "clsact" {
  		live, err = tcFilterAttached(d.redirect, netlink.HANDLE_MIN_INGRESS, "sb_tc_return", tcReturnFilterHandle, priority)
-@@ -430,16 +436,18 @@ func (d *tcDeliveryLink) repairIsolated(backend *commonEBPF.TCBackend, priority
+@@ -430,16 +440,18 @@ func (d *tcDeliveryLink) repairIsolated(backend *commonEBPF.TCBackend, priority
  	changed := false
  	// Anything that changes the private end's address after creation leaves
  	// the backend addressing frames to a MAC the interface no longer accepts.

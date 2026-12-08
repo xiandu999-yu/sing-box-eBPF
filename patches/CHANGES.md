@@ -45,7 +45,9 @@ Linux 7.3 的 `Reason:/Suggestion:` 结构化报告能被正确拆分。
 
 实现上放弃了我们旧的 `attachTCDeliveryHook`/`repairTCDeliveryHook`（上游 `tc_delivery_hooks.go`
 已经覆盖同样的三级回退，而且还多了 netkit 原生钩子），只保留 `deliveryKind` 的传递与 L3 分支。
-模块补丁因此从 1785 行降到 **1646 行 / 63 hunks**。
+`selectTCDeliveryLink` 多了一个 requested 参数，上游 5 处测试调用点也一并改成了
+`selectTCDeliveryLink(DeliveryAuto, ...)`（回退理由保持 `netkit_unavailable`，
+netkit-l3 用 `netkit_l3_unavailable`）。模块补丁最终 **1699 行 / 68 hunks / 25 文件**。
 
 ### 最近两跳
 
