@@ -353,7 +353,7 @@ index 315a1d6..bfe6d4d 100644
  	runtimeState.direct_tgid = config.selfBypassTGID != 0
  	if err = populateCompiledPolicyMaps(policyMapTargets{
 diff --git a/internal/core/cgroup_maps.go b/internal/core/cgroup_maps.go
-index 83cf089..a51eda7 100644
+index 7c90299..8b4710f 100644
 --- a/internal/core/cgroup_maps.go
 +++ b/internal/core/cgroup_maps.go
 @@ -81,6 +81,7 @@ func prepareCgroupMaps(runtimeState *cgroupRuntime, capacity CgroupMapCapacity,
@@ -440,10 +440,10 @@ index 3b7fb0f..fd1b360 100644
  }
 diff --git a/internal/core/marker.go b/internal/core/marker.go
 new file mode 100644
-index 0000000..cf420b8
+index 0000000..23b81d1
 --- /dev/null
 +++ b/internal/core/marker.go
-@@ -0,0 +1,151 @@
+@@ -0,0 +1,163 @@
 +//go:build with_ebpf && (linux || android)
 +
 +package core
@@ -490,6 +490,18 @@ index 0000000..cf420b8
 +	processMarkerSockets = "cgroup_socket_bypass"
 +)
 +
++// markerSocketMapSpec applies the only marker-object override the replacement
++// map tolerates: its capacity. Type and flags are compared by the loader
++// against the real map, so they must keep the values declared by the object.
++func markerSocketMapSpec(spec *CiliumEBPF.CollectionSpec, maxEntries uint32) (*CiliumEBPF.MapSpec, error) {
++	socketsSpec, ok := spec.Maps[processMarkerSockets]
++	if !ok {
++		return nil, E.New("eBPF marker object is missing the socket bypass map")
++	}
++	socketsSpec.MaxEntries = maxEntries
++	return socketsSpec, nil
++}
++
 +// PrepareProcessMarker loads only the marker programs and their two maps from the
 +// cgroup object and attaches them.
 +func PrepareProcessMarker(config ProcessMarkerConfig) (*ProcessMarkerBackend, error) {
@@ -531,15 +543,15 @@ index 0000000..cf420b8
 +	}
 +	processSpec.MaxEntries = maxProcessBypassEntries
 +	processSpec.Flags |= unix.BPF_F_NO_PREALLOC
-+	if _, ok = spec.Maps[processMarkerSockets]; !ok {
-+		return nil, E.New("eBPF marker object is missing the socket bypass map")
++	// The object declares the shared map with a placeholder capacity, so the
++	// capacity is copied from the replacement. Type and flags must stay exactly
++	// as the object declares them (HASH + BPF_F_NO_PREALLOC): the loader
++	// compares them against the real map, which SelfBypass creates with the
++	// same attributes. Overriding them here made every marker-only start fail
++	// with "Type: Hash changed to LRUHash, Flags: 1 changed to 0".
++	if _, err = markerSocketMapSpec(spec, config.SelfBypassMap.MaxEntries()); err != nil {
++		return nil, err
 +	}
-+	// The object declares the shared map with a placeholder capacity; the replacement
-+	// must match the real map or the loader rejects it.
-+	socketsSpec := spec.Maps[processMarkerSockets]
-+	socketsSpec.Type = CiliumEBPF.LRUHash
-+	socketsSpec.MaxEntries = config.SelfBypassMap.MaxEntries()
-+	socketsSpec.Flags = 0
 +	collection, err := CiliumEBPF.NewCollectionWithOptions(spec, CiliumEBPF.CollectionOptions{
 +		MapReplacements: map[string]*CiliumEBPF.Map{processMarkerSockets: config.SelfBypassMap},
 +	})
@@ -594,6 +606,67 @@ index 0000000..cf420b8
 +// IsClosed reports whether the markers have been detached.
 +func (b *ProcessMarkerBackend) IsClosed() bool {
 +	return b == nil || b.collection == nil
++}
+diff --git a/internal/core/marker_spec_test.go b/internal/core/marker_spec_test.go
+new file mode 100644
+index 0000000..dcc0585
+--- /dev/null
++++ b/internal/core/marker_spec_test.go
+@@ -0,0 +1,55 @@
++//go:build with_ebpf && (linux || android)
++
++package core
++
++import (
++	"testing"
++
++	CiliumEBPF "github.com/cilium/ebpf"
++	"golang.org/x/sys/unix"
++)
++
++// The marker object's socket map is passed to the kernel through MapReplacements
++// against the map SelfBypass creates. Both must agree on type and flags, or the
++// loader rejects every marker-only start with:
++//
++//	using replacement map cgroup_socket_bypass: Type: Hash changed to LRUHash,
++//	Flags: 1 changed to 0: map spec is incompatible with existing map
++func TestProcessMarkerSocketMapMatchesSelfBypassSpec(t *testing.T) {
++	spec, err := loadCgroup()
++	if err != nil {
++		t.Fatal(err)
++	}
++	sockets, ok := spec.Maps[processMarkerSockets]
++	if !ok {
++		t.Fatalf("marker object has no %s map", processMarkerSockets)
++	}
++	if sockets.Type != CiliumEBPF.Hash {
++		t.Fatalf("marker socket map type = %v, want Hash", sockets.Type)
++	}
++	if sockets.Flags&uint32(unix.BPF_F_NO_PREALLOC) == 0 {
++		t.Fatalf("marker socket map flags = %#x, want BPF_F_NO_PREALLOC", sockets.Flags)
++	}
++	if sockets.KeySize != 8 || sockets.ValueSize != 4 {
++		t.Fatalf("marker socket map key/value = %d/%d, want 8/4", sockets.KeySize, sockets.ValueSize)
++	}
++}
++
++// markerSocketMapSpec may only change the capacity; touching type or flags is
++// exactly the regression that broke marker-only starts.
++func TestMarkerSocketMapSpecKeepsTypeAndFlags(t *testing.T) {
++	spec, err := loadCgroup()
++	if err != nil {
++		t.Fatal(err)
++	}
++	sockets, err := markerSocketMapSpec(spec, 42)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if sockets.MaxEntries != 42 {
++		t.Fatalf("max entries = %d, want 42", sockets.MaxEntries)
++	}
++	if sockets.Type != CiliumEBPF.Hash || sockets.Flags&uint32(unix.BPF_F_NO_PREALLOC) == 0 {
++		t.Fatalf("markerSocketMapSpec rewrote type/flags: %v %#x", sockets.Type, sockets.Flags)
++	}
 +}
 diff --git a/internal/core/process_bypass.go b/internal/core/process_bypass.go
 new file mode 100644
@@ -659,7 +732,7 @@ index 0000000..80d573b
 +	return key, nil
 +}
 diff --git a/internal/core/tc.go b/internal/core/tc.go
-index 9d00b10..92f0755 100644
+index f86fa60..a577e96 100644
 --- a/internal/core/tc.go
 +++ b/internal/core/tc.go
 @@ -110,15 +110,22 @@ const (

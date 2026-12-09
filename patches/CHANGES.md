@@ -14,19 +14,19 @@
 
 ---
 
-## 0. 基准：`bce94e18` / 模块 `2daaa6dc`（2026-12-08，版本 `1.15.0-alpha.17`）
+## 0. 基准：`8b73a339` / 模块 `5b439298`（2026-12-09，版本 `1.15.0-alpha.18`）
 
 `ci/pins.env` 现在是：
 
 | 固定点 | commit | 内容 |
 | --- | --- | --- |
-| `SING_BOX_COMMIT` | `bce94e18` `Expose cgroup UDP maintenance costs and backend state` | 约 150 个 commit / 142 个文件：eBPF 侧把 UDP reclaim 改成有界/事件驱动、TCX 与 delivery 选择对齐模块、新增 `selections` 诊断；非 eBPF 侧一次性收了 Go 1.27、tailscale 1.106.3、QUIC 编解码统一等。**版本升到 `alpha.17`**。我们的补丁 1 处冲突（`protocol/ebpf/inbound.go`） |
-| `MODULE_COMMIT` | `2daaa6dc` `Describe UDP maintenance diagnostics and observer memory costs` | **110 个文件 / +8164 −1103**：上游重写 delivery 选择（`selectTCDeliveryLink`：netkit 优先、失败回退 veth，并新增 netkit 原生钩子 `attachNativeDelivery`）、`selections` 诊断框架、有界 UDP reclaim、socket 生命周期适配器。4 处冲突，见下 |
+| `SING_BOX_COMMIT` | `8b73a339` `deps(ebpf): update sing-ebpf diagnostics` | 上游把 eBPF 分支并回主线，版本升到 **`alpha.18`**：eBPF 侧以诊断与依赖对齐为主，主线侧是 TUN `file_descriptor`、Tailscale 重新认证、若干 sniff/TLS 修复。**零冲突**，我们的补丁仍是 15 文件 / 581 行 |
+| `MODULE_COMMIT` | `5b439298` `test(tc): verify return retiring ABI` | 2 个 commit / 6 个文件：统一共享 self-bypass map 的诊断元数据（`selfBypassMapMetadata`，只影响 diagnostics，不动 map 的 type/flags）、新增 TC return retiring ABI 测试。**零冲突**，模块补丁 26 文件 / 1772 行不变 |
 
 **7.3 兼容不变**：cilium `862b60f` 含 `64d4fa2`“parse and split 7.3 verifier errors”，
 Linux 7.3 的 `Reason:/Suggestion:` 结构化报告能被正确拆分。
 
-**这一跳最大的事：我们把 `delivery` 选项移植到了上游新的 delivery 选择框架上。**
+**上一跳（`bce94e18`）的事仍然有效：我们把 `delivery` 选项移植到了上游新的 delivery 选择框架上。**
 
 上游把“创建 veth/netkit + 挂 delivery 钩子”整体重写成 `selectTCDeliveryLink`（默认 netkit
 优先、失败回退 veth），并且明确不实现 netkit L3（注释：L3 只省邻居表，still Ethernet-framed）。
@@ -47,12 +47,14 @@ Linux 7.3 的 `Reason:/Suggestion:` 结构化报告能被正确拆分。
 已经覆盖同样的三级回退，而且还多了 netkit 原生钩子），只保留 `deliveryKind` 的传递与 L3 分支。
 `selectTCDeliveryLink` 多了一个 requested 参数，上游 5 处测试调用点也一并改成了
 `selectTCDeliveryLink(DeliveryAuto, ...)`（回退理由保持 `netkit_unavailable`，
-netkit-l3 用 `netkit_l3_unavailable`）。模块补丁最终 **1699 行 / 68 hunks / 25 文件**。
+netkit-l3 用 `netkit_l3_unavailable`）。模块补丁最终 **1772 行 / 69 hunks / 26 文件**（另含 marker 表 spec 的回归修复与两个测试：
+marker-only 启动曾因把 cgroup_socket_bypass 覆写成 LRUHash 而 FATAL）。
 
 ### 最近两跳
 
 | 固定点 | 内容 |
 | --- | --- |
+| `bce94e18` / `2daaa6dc` | 版本升到 `alpha.17`；模块 110 文件重写 delivery 选择；我们把 delivery 选项（含 netkit-l3）移植到新框架 |
 | `b0f6c31d` / `639f5b7a` | UDP 批量与查找诊断（schema 36）、模块新增可选 UDP SK_LOOKUP delivery；4 处合并 |
 | `177d4978` / `6faf6a37` | TC assignment 查找诊断、减少 TC UDP 批量状态重复计算；零冲突 |
 
@@ -106,9 +108,9 @@ link: github.com/sagernet/sing-box/service/oomkiller: invalid reference to encod
 
 `SelfBypass.RegisterSocket` / `UnregisterSocket` / `FallbackReason` / `RemoveAssignmentIfMatch` /
 `LastRepair` / `DeliveryKind` 和按次统计的 UDP admission 计数（token / peer / recovery）在
-`2daaa6dc` 里都还在，补丁不需要额外接口。
+`5b439298` 里都还在，补丁不需要额外接口。
 
-组装结果已实测编译通过：`bce94e18` + 两份补丁 + `go mod replace ./module`，
+组装结果已实测编译通过：`8b73a339` + 两份补丁 + `go mod replace ./module`，
 `-tags with_ebpf,with_clash_api,with_quic,with_utls,with_gvisor,with_wireguard,badlinkname`，
 `-ldflags "-checklinkname=0 …"`；`sing-box check` 用带 `bypass_process` / `netkit-l3` /
 `socket_assign` 的配置跑通，非法 `delivery` 与非法 `tcx_position` 仍然被拒。
