@@ -19,11 +19,11 @@ PKG_NAME:=sing-box
 # 所以包版本用下划线形式，上游版本号单独放 UPSTREAM_VERSION 给 -X constant.Version。
 PKG_VERSION:=1.15.0_alpha18
 UPSTREAM_VERSION:=1.15.0-alpha.18
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
-PKG_SOURCE:=sing-box-src-1.15.0-alpha.18-7c30b2afec9e.tar.gz
+PKG_SOURCE:=sing-box-src-1.15.0-alpha.18-1361e8647fc7.tar.gz
 PKG_SOURCE_URL:=https://github.com/xiandu999-yu/sing-box-eBPF/releases/download/sing-box-src/
-PKG_HASH:=7c30b2afec9efb6d9fe6c61293dc1b7f27a2bde6ce4d2f19368450a7aa0df2d0
+PKG_HASH:=1361e8647fc7720f124e0bf1a95b2039e33e15eec69a31761c88f0a58f0994a8
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE
