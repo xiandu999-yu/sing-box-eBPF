@@ -14,14 +14,14 @@
 
 ---
 
-## 0. 基准：`ee48d2e6` / 模块 `5b439298`（2026-12-11，版本 `1.15.0-alpha.18`）
+## 0. 基准：`d8a580e8` / 模块 `5b439298`（v0.1.0-beta.5，版本 `1.15.0-beta.1`）
 
 `ci/pins.env` 现在是：
 
 | 固定点 | commit | 内容 |
 | --- | --- | --- |
-| `SING_BOX_COMMIT` | `ee48d2e6` `ci(ebpf): include box_ebpf and internal/ebpfcleanup in verifier workflow (#25)` | ebpf-inbound 分支 tip：UDP GRO 读缓冲按 65535 分配 + 满批让出（#22）、UDP NAT 队列预算按池化缓冲真实 backing 容量计费（#23）、去掉内部监听器上重复的 UDP 缓冲设置（#24）、verifier workflow 覆盖 `box_ebpf_*.go` 与 `internal/ebpfcleanup/**`（#25）。**零冲突**，补丁 15 文件 / 581 行 |
-| `MODULE_COMMIT` | `5b439298` `test(tc): verify return retiring ABI` | 2 个 commit / 6 个文件：统一共享 self-bypass map 的诊断元数据（`selfBypassMapMetadata`，只影响 diagnostics，不动 map 的 type/flags）、新增 TC return retiring ABI 测试。**零冲突**，模块补丁 26 文件 / 1772 行不变 |
+| `SING_BOX_COMMIT` | `d8a580e8` `docs(ebpf): document inbound and build workflow` | 上游进入 **beta（1.15.0-beta.1）**，eBPF 分支重新落到新主线，`feat(ebpf): add inbound data plane and UDP optimizations` 带上此前 #22–#25 的 UDP 优化；主线新增 IKEv2 endpoint、MASQUE 互通、net/http HTTP/2 等。zip 与该 commit 逐字节一致。**零冲突**，补丁 15 文件 / 581 行 |
+| `MODULE_COMMIT` | `5b439298`（= tag `v0.1.0-beta.5`）`test(tc): verify return retiring ABI` | 内容与上一跳相同：统一共享 self-bypass map 的诊断元数据（`selfBypassMapMetadata`，只影响 diagnostics，不动 map 的 type/flags）、TC return retiring ABI 测试。sing-box 的 `go.mod` 现在直接写 `v0.1.0-beta.5`。模块补丁 26 文件 / 1772 行不变 |
 
 **7.3 兼容不变**：cilium `862b60f` 含 `64d4fa2`“parse and split 7.3 verifier errors”，
 Linux 7.3 的 `Reason:/Suggestion:` 结构化报告能被正确拆分。
@@ -110,7 +110,7 @@ link: github.com/sagernet/sing-box/service/oomkiller: invalid reference to encod
 `LastRepair` / `DeliveryKind` 和按次统计的 UDP admission 计数（token / peer / recovery）在
 `5b439298` 里都还在，补丁不需要额外接口。
 
-组装结果已实测编译通过：`ee48d2e6` + 两份补丁 + `go mod replace ./module`，
+组装结果已实测编译通过：`d8a580e8` + 两份补丁 + `go mod replace ./module`，
 `-tags with_ebpf,with_clash_api,with_quic,with_utls,with_gvisor,with_wireguard,badlinkname`，
 `-ldflags "-checklinkname=0 …"`；`sing-box check` 用带 `bypass_process` / `netkit-l3` /
 `socket_assign` 的配置跑通，非法 `delivery` 与非法 `tcx_position` 仍然被拒。

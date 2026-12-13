@@ -11,7 +11,7 @@ index 196f4e95..68c9a8f9 100644
  	NetworkNamespace          string                 `json:"network_namespace"`
  	DeliveryInterfaceIndex    int                    `json:"delivery_interface_index"`
 diff --git a/box.go b/box.go
-index b561053f..9a3967c2 100644
+index 4a9bf11a..5d7fe84e 100644
 --- a/box.go
 +++ b/box.go
 @@ -114,6 +114,12 @@ func New(options Options) (instance *Box, err error) {
