@@ -60,30 +60,15 @@ index 0000000..0ef39f6
 +          if-no-files-found: error
 +          retention-days: 7
 diff --git a/api.go b/api.go
-index 9925dc4..768dfa5 100644
+index f410473..2924658 100644
 --- a/api.go
 +++ b/api.go
-@@ -172,6 +172,14 @@ type SelfBypass struct {
- 	core.SelfBypassHandle
- }
- 
-+// Compatibility aliases: the sing-box fork this tree is assembled with still
-+// calls the pre-rename sweep API. Dev renamed it to the TC flow store names.
-+type TCAssignmentSweepResult = core.TCFlowSweepResult
-+
-+func (b *TCBackend) SweepAssignments(maxIdle time.Duration, fallbackBudget uint32) (TCAssignmentSweepResult, error) {
-+	return core.UnwrapTCBackend(b).SweepFlows(maxIdle, fallbackBudget)
-+}
-+
- func NewSelfBypass() (*SelfBypass, error) {
- 	backend, err := core.NewSelfBypass()
- 	if err != nil {
-@@ -284,22 +292,72 @@ type CgroupConfig struct {
+@@ -302,25 +302,75 @@ type CgroupConfig struct {
  	UDPTimeout   time.Duration
  	Policy       CompiledPolicy
  	SelfBypass   *SelfBypass
 +	// BypassProcess lists process-name prefixes (task comm) that are never
-+	// proxied. The match runs in the connect/sendmsg hook, i.e. in the caller's
++	// proxied. The match runs in the connect/sendmsg hook, in the caller's
 +	// context, before every other selector including DNS handling.
 +	BypassProcess []string
 +	// MarkerOnly attaches the hooks only to flag process-bypassed sockets; the
@@ -94,6 +79,9 @@ index 9925dc4..768dfa5 100644
  func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
  	return core.PrepareCgroupWithSelfBypass(core.CgroupConfig{
 -		Path:         config.Path,
+-		FilterNetns:  config.FilterNetns,
+-		NetnsCookie:  config.NetnsCookie,
+-		BypassMarks:  config.BypassMarks,
 -		EnableTCP:    config.EnableTCP,
 -		EnableUDP:    config.EnableUDP,
 -		EnableIPv6:   config.EnableIPv6,
@@ -103,6 +91,9 @@ index 9925dc4..768dfa5 100644
 -		UDPTimeout:   config.UDPTimeout,
 -		Policy:       config.Policy,
 +		Path:          config.Path,
++		FilterNetns:   config.FilterNetns,
++		NetnsCookie:   config.NetnsCookie,
++		BypassMarks:   config.BypassMarks,
 +		EnableTCP:     config.EnableTCP,
 +		EnableUDP:     config.EnableUDP,
 +		EnableIPv6:    config.EnableIPv6,
@@ -160,38 +151,22 @@ index 9925dc4..768dfa5 100644
  type ProcessTrackerConfig struct {
  	EnableTCP    bool
  	EnableUDP    bool
-@@ -321,15 +379,21 @@ func AttachProcessTracker(config ProcessTrackerConfig) (*ProcessTracker, error)
- 
- type TCConfig struct {
- 	// TCP and UDP preserve their tuples in a required private listener namespace.
--	ListenerPort       uint16
--	EnableLocal        bool
--	EnableShared       bool
--	EnableIPv4         bool
--	EnableLocalIPv6    bool
--	EnableSharedIPv6   bool
--	EnableTCP          bool
--	EnableUDP          bool
--	DeliveryInterface  uint32
-+	ListenerPort      uint16
-+	EnableLocal       bool
-+	EnableShared      bool
-+	EnableIPv4        bool
-+	EnableLocalIPv6   bool
-+	EnableSharedIPv6  bool
-+	EnableTCP         bool
-+	EnableUDP         bool
-+	DeliveryInterface uint32
+@@ -351,7 +401,13 @@ type TCConfig struct {
+ 	EnableTCP         bool
+ 	EnableUDP         bool
+ 	DeliveryInterface uint32
+-	Policy            CompiledPolicy
 +	// Delivery selects the socket-assignment delivery link kind.
 +	Delivery string
 +	// TCXPriority orders TCX programs on the hook; lower runs first.
 +	TCXPriority uint16
 +	// TCXPosition picks the chain end when TCXPriority is unset: "head" or "tail".
-+	TCXPosition        string
- 	Policy             CompiledPolicy
- 	RoutingMark        uint32
- 	SelfBypass         *SelfBypass
-@@ -354,6 +418,9 @@ func PrepareTC(config TCConfig) (*TCBackend, error) {
++	TCXPosition string
++	Policy      CompiledPolicy
+ 	// BypassMarks bypass local egress packets when (skb mark & Mask) == Mark.
+ 	// This advanced policy has no effect on shared traffic.
+ 	BypassMarks []MarkMatch
+@@ -382,6 +438,9 @@ func PrepareTC(config TCConfig) (*TCBackend, error) {
  		EnableTCP:          config.EnableTCP,
  		EnableUDP:          config.EnableUDP,
  		DeliveryInterface:  config.DeliveryInterface,
@@ -199,8 +174,8 @@ index 9925dc4..768dfa5 100644
 +		TCXPriority:        config.TCXPriority,
 +		TCXPosition:        config.TCXPosition,
  		Policy:             config.Policy,
- 		RoutingMark:        config.RoutingMark,
- 		TrackProcess:       config.TrackProcess,
+ 		BypassMarks:        config.BypassMarks,
+ 		FilterNetns:        config.FilterNetns,
 diff --git a/internal/core/access.go b/internal/core/access.go
 index ffd442d..91d9795 100644
 --- a/internal/core/access.go
@@ -237,15 +212,20 @@ index ffd442d..91d9795 100644
  	return h.backend
  }
 diff --git a/internal/core/cgroup_abi.go b/internal/core/cgroup_abi.go
-index 00f3d80..9637e64 100644
+index 5d31142..58195a1 100644
 --- a/internal/core/cgroup_abi.go
 +++ b/internal/core/cgroup_abi.go
-@@ -54,8 +54,16 @@ const (
- 	cgroupFlagForceInterceptIPv6
+@@ -57,6 +57,7 @@ const (
  	cgroupFlagBypassPort
  	cgroupFlagUDPReleaseNotify
+ 	cgroupFlagBypassMark
 +	cgroupFlagProcessBypass
  )
+ 
+ type MarkMatch struct {
+@@ -69,6 +70,13 @@ type cgroupMarkMatch struct {
+ 	Mask uint32
+ }
  
 +// processLPMKey mirrors struct sb_ebpf_process_lpm_key: a bit-prefix over the
 +// 16 byte task comm buffer.
@@ -257,26 +237,25 @@ index 00f3d80..9637e64 100644
  type cgroupControl struct {
  	Flags                uint32
  	NetworkGeneration    uint32
-@@ -132,6 +140,14 @@ type CgroupConfig struct {
+@@ -156,6 +164,13 @@ type CgroupConfig struct {
  	SelfBypassMap  *CiliumEBPF.Map
  	selfBypass     *SelfBypass
  	selfBypassTGID uint32
-+	// BypassProcess lists process-name prefixes that are never proxied. The
-+	// match runs in the connect/sendmsg hook, i.e. in the caller's context,
-+	// and is evaluated before every other selector including DNS handling.
++	// BypassProcess lists process-name prefixes (task comm) that are never
++	// proxied. The match runs in the connect/sendmsg hook, in the caller's
++	// context, before every other selector including DNS handling.
 +	BypassProcess []string
 +	// MarkerOnly attaches the hooks just to flag process-bypassed sockets and
-+	// leaves interception to TC: every data-plane flag is cleared, so the
-+	// hooks only run the owner and process checks and return.
++	// leaves interception to TC: every data-plane flag is cleared.
 +	MarkerOnly bool
  }
  
  func DefaultCgroupMapCapacity() CgroupMapCapacity {
 diff --git a/internal/core/cgroup_backend.go b/internal/core/cgroup_backend.go
-index 315a1d6..bfe6d4d 100644
+index 6992d70..6449241 100644
 --- a/internal/core/cgroup_backend.go
 +++ b/internal/core/cgroup_backend.go
-@@ -110,6 +110,8 @@ type cgroupRuntime struct {
+@@ -111,6 +111,8 @@ type cgroupRuntime struct {
  }
  
  type CgroupBackend struct {
@@ -285,7 +264,7 @@ index 315a1d6..bfe6d4d 100644
  	access                 sync.RWMutex
  	health                 backendHealth
  	recovery               cgroupRecoveryStore
-@@ -173,14 +175,16 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
+@@ -186,14 +188,16 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
  			return nil, err
  		}
  	}
@@ -310,7 +289,7 @@ index 315a1d6..bfe6d4d 100644
  	}
  	udpTimeoutSeconds := uint32(0)
  	if config.EnableUDP {
-@@ -243,12 +247,17 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
+@@ -256,12 +260,17 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
  	socketReleaseSupported := false
  	skStorage := cgroupSocketStorageSupported()
  	coarseTimeSupported := false
@@ -331,7 +310,7 @@ index 315a1d6..bfe6d4d 100644
  		}
  	}
  	runtimeState := &cgroupRuntime{
-@@ -296,6 +305,11 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
+@@ -310,6 +319,11 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
  		}
  		return nil, err
  	}
@@ -343,7 +322,7 @@ index 315a1d6..bfe6d4d 100644
  	backend := &CgroupBackend{
  		mapCapacity:         mapCapacity,
  		runtime:             runtimeState,
-@@ -320,6 +334,8 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
+@@ -336,6 +350,8 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
  		selfBypassTGID:      config.selfBypassTGID,
  		bypassIPv4CIDR:      slices.Clone(policy.localInitialBypass.ipv4),
  		bypassIPv6CIDR:      slices.Clone(policy.localInitialBypass.ipv6),
@@ -365,7 +344,7 @@ index 7c90299..8b4710f 100644
  		"cgroup_host_ipv6":         configuredPolicyMap(mapSpecOverride{name: "sb_cg_host6", mapType: CiliumEBPF.Hash, maxEntries: maxHostAddressPolicyEntries, flags: bpfFlagNoPrealloc}),
  		"cgroup_udp_release_watch": {
 diff --git a/internal/core/cgroup_program.go b/internal/core/cgroup_program.go
-index 187ff94..4eb7d7e 100644
+index 4f72cf1..40b10e0 100644
 --- a/internal/core/cgroup_program.go
 +++ b/internal/core/cgroup_program.go
 @@ -30,7 +30,9 @@ func (b *CgroupBackend) loadPrograms(listenerPort uint16) error {
@@ -379,7 +358,7 @@ index 187ff94..4eb7d7e 100644
  		return E.New("missing eBPF redirect listener port")
  	}
  	b.listenerPort = listenerPort
-@@ -163,7 +165,8 @@ func coarseTimeUnavailable(err error) bool {
+@@ -187,7 +189,8 @@ func coarseTimeUnavailable(err error) bool {
  }
  
  func (b *CgroupBackend) validateCgroupProgramSet(programs []*CiliumEBPF.Program) error {
@@ -389,7 +368,7 @@ index 187ff94..4eb7d7e 100644
  		return nil
  	}
  	if len(programs) <= cgroupProgramSocketRelease {
-@@ -180,6 +183,17 @@ func (b *CgroupBackend) validateCgroupProgramSet(programs []*CiliumEBPF.Program)
+@@ -204,6 +207,17 @@ func (b *CgroupBackend) validateCgroupProgramSet(programs []*CiliumEBPF.Program)
  }
  
  func (b *CgroupBackend) cgroupProgramEnabled(slot int) bool {
@@ -407,7 +386,7 @@ index 187ff94..4eb7d7e 100644
  	enableIPv4 := b.redirectIPv4.IsValid()
  	enableIPv6 := b.enableIPv6
  	switch slot {
-@@ -267,6 +281,17 @@ func (b *CgroupBackend) updateCgroupControl(listenerPort uint16) error {
+@@ -292,6 +306,17 @@ func (b *CgroupBackend) updateCgroupControl(listenerPort uint16) error {
  	if b.runtime.udp_release_observer {
  		flags |= cgroupFlagUDPReleaseNotify
  	}
@@ -732,42 +711,26 @@ index 0000000..80d573b
 +	return key, nil
 +}
 diff --git a/internal/core/tc.go b/internal/core/tc.go
-index f86fa60..a577e96 100644
+index 29e0a30..eae1ec2 100644
 --- a/internal/core/tc.go
 +++ b/internal/core/tc.go
-@@ -110,15 +110,22 @@ const (
- )
- 
- type TCConfig struct {
--	ListenerPort       uint16
--	EnableLocal        bool
--	EnableShared       bool
--	EnableIPv4         bool
--	EnableLocalIPv6    bool
--	EnableSharedIPv6   bool
--	EnableTCP          bool
--	EnableUDP          bool
--	DeliveryInterface  uint32
-+	ListenerPort      uint16
-+	EnableLocal       bool
-+	EnableShared      bool
-+	EnableIPv4        bool
-+	EnableLocalIPv6   bool
-+	EnableSharedIPv6  bool
-+	EnableTCP         bool
-+	EnableUDP         bool
-+	DeliveryInterface uint32
+@@ -120,7 +120,14 @@ type TCConfig struct {
+ 	EnableTCP         bool
+ 	EnableUDP         bool
+ 	DeliveryInterface uint32
+-	Policy            CompiledPolicy
 +	// Delivery selects the socket-assignment delivery link kind: "" or "veth"
 +	// (default), "netkit" (L2 framing), "netkit-l3" (experimental, same frames).
 +	Delivery string
 +	// TCXPriority orders TCX programs on the hook; lower runs first.
 +	TCXPriority uint16
 +	// TCXPosition picks the chain end when TCXPriority is unset: "head" or "tail".
-+	TCXPosition        string
- 	Policy             CompiledPolicy
- 	RoutingMark        uint32
- 	SelfBypassMap      *CiliumEBPF.Map
-@@ -195,6 +202,9 @@ type TCBackend struct {
++	TCXPosition string
++	Policy      CompiledPolicy
+ 	// BypassMarks bypass local egress packets when (skb mark & Mask) == Mark.
+ 	// This is an advanced opt-in policy and does not affect shared traffic.
+ 	BypassMarks []MarkMatch
+@@ -209,6 +216,9 @@ type TCBackend struct {
  	udpListenerEnabled  [2]bool
  	programsExposed     bool
  	control             tcControl
@@ -775,19 +738,19 @@ index f86fa60..a577e96 100644
 +	tcxPosition         string
 +	tcxPriority         uint16
  	controlMapFD        int
- 	flowStore           tcFlowStore
- 	selfMapExternal     bool
-@@ -367,6 +377,9 @@ func prepareTC(config TCConfig, forceLegacyTCP bool) (*TCBackend, error) {
+ 	bypassPolicy        tcBypassPolicy
+ 	bypassPolicyMap     *CiliumEBPF.Map
+@@ -404,6 +414,9 @@ func prepareTC(config TCConfig, forceLegacyTCP bool) (*TCBackend, error) {
  		controlValue.Flags |= tcFlagSharedBypassIPv6
  	}
  	backend := &TCBackend{
-+		delivery:       config.Delivery,
-+		tcxPosition:    config.TCXPosition,
-+		tcxPriority:    config.TCXPriority,
- 		selections:     selections,
- 		runtime:        &tcRuntime{maps: maps, mapMetadata: mapMetadataFromOverrides(mapOverrides), programs: loadedPrograms},
- 		tcpListenerMap: config.EnableTCP && !legacyTCP,
-@@ -1320,6 +1333,14 @@ func (b *TCBackend) LoadPrivateLookup(ifindex, generation uint32) (*CiliumEBPF.C
++		delivery:            config.Delivery,
++		tcxPosition:         config.TCXPosition,
++		tcxPriority:         config.TCXPriority,
+ 		selections:          selections,
+ 		runtime:             &tcRuntime{maps: maps, mapMetadata: mapMetadataFromOverrides(mapOverrides), programs: loadedPrograms},
+ 		tcpListenerMap:      config.EnableTCP && !legacyTCP,
+@@ -1367,6 +1380,14 @@ func (b *TCBackend) LoadPrivateLookup(ifindex, generation uint32) (*CiliumEBPF.C
  	return objects, nil
  }
  
@@ -881,18 +844,18 @@ index 86c87a4..9992805 100644
  	for _, attached := range programs {
  		other, marked, err := tcxProgramOrder(attached.ID)
 diff --git a/native/abi.h b/native/abi.h
-index 503dc7b..cb86aa3 100644
+index be2e1ff..acc39d4 100644
 --- a/native/abi.h
 +++ b/native/abi.h
-@@ -33,6 +33,7 @@
- #define SB_EBPF_CGROUP_FLAG_FORCE_INTERCEPT_IPV6 (1U << 16U)
+@@ -34,6 +34,7 @@
  #define SB_EBPF_CGROUP_FLAG_BYPASS_PORT (1U << 17U)
  #define SB_EBPF_CGROUP_FLAG_UDP_RELEASE_NOTIFY (1U << 18U)
-+#define SB_EBPF_CGROUP_FLAG_PROCESS_BYPASS (1U << 19U)
- struct sb_ebpf_cgroup_control {
-     __u32 flags;
-     __u32 network_generation;
-@@ -147,4 +148,13 @@ struct sb_ebpf_ipv6_cidr_lpm_key {
+ #define SB_EBPF_CGROUP_FLAG_BYPASS_MARK (1U << 19U)
++#define SB_EBPF_CGROUP_FLAG_PROCESS_BYPASS (1U << 20U)
+ 
+ #define SB_EBPF_CGROUP_MAX_BYPASS_MARKS 16U
+ #define SB_EBPF_MAX_BYPASS_MARKS SB_EBPF_CGROUP_MAX_BYPASS_MARKS
+@@ -165,4 +166,13 @@ struct sb_ebpf_ipv6_cidr_lpm_key {
      __u8 addr[16];
  };
  
@@ -907,26 +870,26 @@ index 503dc7b..cb86aa3 100644
 +
  #endif
 diff --git a/native/cgroup.bpf.c b/native/cgroup.bpf.c
-index b24cac1..a69d50a 100644
+index a90fe8a..4a41a3e 100644
 --- a/native/cgroup.bpf.c
 +++ b/native/cgroup.bpf.c
-@@ -80,6 +80,7 @@ MAP(cgroup_uid_policy, struct sb_ebpf_uid_lpm_key, __u8, BPF_MAP_TYPE_LPM_TRIE);
+@@ -79,6 +79,7 @@ MAP(cgroup_udp_flow, struct sb_ebpf_udp_flow_key, struct sb_ebpf_udp_flow_value,
+ /* Shared with the TC self-bypass owner. Do not silently evict live sockets. */
+ MAP_FLAGS(cgroup_socket_bypass, __u64, __u32, BPF_MAP_TYPE_HASH, 16384U, BPF_F_NO_PREALLOC);
+ MAP(cgroup_uid_policy, struct sb_ebpf_uid_lpm_key, __u8, BPF_MAP_TYPE_LPM_TRIE);
++MAP(cgroup_process_bypass, struct sb_ebpf_process_lpm_key, __u8, BPF_MAP_TYPE_LPM_TRIE);
  MAP(cgroup_bypass_port, struct sb_ebpf_port_key, __u8, BPF_MAP_TYPE_HASH);
  MAP(cgroup_bypass_ipv4, struct sb_ebpf_ipv4_cidr_lpm_key, __u8, BPF_MAP_TYPE_LPM_TRIE);
  MAP(cgroup_bypass_ipv6, struct sb_ebpf_ipv6_cidr_lpm_key, __u8, BPF_MAP_TYPE_LPM_TRIE);
-+MAP(cgroup_process_bypass, struct sb_ebpf_process_lpm_key, __u8, BPF_MAP_TYPE_LPM_TRIE);
- MAP(cgroup_host_ipv4, struct sb_ebpf_ipv4_cidr_lpm_key, __u8, BPF_MAP_TYPE_HASH);
- MAP(cgroup_host_ipv6, struct sb_ebpf_ipv6_cidr_lpm_key, __u8, BPF_MAP_TYPE_HASH);
- MAP(cgroup_udp_release_watch, __u64, __u8, BPF_MAP_TYPE_HASH);
-@@ -101,6 +102,7 @@ static __u64 (*get_current_uid_gid)(void) = (void *)BPF_FUNC_get_current_uid_gid
+@@ -104,6 +105,7 @@ static void *(*sk_storage_get)(void *map, void *sk, void *value, __u64 flags) =
+     (void *)BPF_FUNC_sk_storage_get;
+ #endif
+ static __u64 (*get_current_uid_gid)(void) = (void *)BPF_FUNC_get_current_uid_gid;
++static long (*get_current_comm)(void *buf, __u32 size) = (void *)BPF_FUNC_get_current_comm;
  #ifdef SB_EBPF_DIRECT_TGID
  static __u64 (*get_current_pid_tgid)(void) = (void *)BPF_FUNC_get_current_pid_tgid;
  #endif
-+static long (*get_current_comm)(void *buf, __u32 size) = (void *)BPF_FUNC_get_current_comm;
- static __u64 (*ktime_get_ns)(void) = (void *)BPF_FUNC_ktime_get_ns;
- static long (*ringbuf_output)(void *ringbuf, void *data, __u64 size, __u64 flags) =
-     (void *)BPF_FUNC_ringbuf_output;
-@@ -182,6 +184,27 @@ INLINE bool is_direct_self_bypassed(const struct sb_ebpf_cgroup_control *config)
+@@ -188,6 +190,27 @@ INLINE bool is_direct_self_bypassed(const struct sb_ebpf_cgroup_control *config)
  #endif
  }
  
@@ -951,16 +914,13 @@ index b24cac1..a69d50a 100644
 +    map_update(&cgroup_socket_bypass, &cookie, &metadata, 0U);
 +}
 +
- INLINE bool uid_bypassed(const struct sb_ebpf_cgroup_control *config) {
-     if ((config->flags & SB_EBPF_CGROUP_FLAG_UID_POLICY) == 0U) return false;
-     __u32 uid = network_order32((__u32)get_current_uid_gid());
-@@ -719,6 +742,13 @@ INLINE int handle_v4(
+ INLINE bool mark_bypassed(struct bpf_sock_addr *ctx, const struct sb_ebpf_cgroup_control *config) {
+ #ifdef SB_EBPF_CGROUP_MARK_BYPASS
+     if ((config->flags & SB_EBPF_CGROUP_FLAG_BYPASS_MARK) == 0U) return false;
+@@ -748,6 +771,10 @@ INLINE int handle_v4(
      const struct sb_ebpf_cgroup_control *config = control();
      if (config == 0) return 1;
      if (is_direct_self_bypassed(config)) return 1;
-+    // Excluded programs are decided here, before every other selector: no
-+    // destination rewrite, no DNS handling, and the socket is flagged so the
-+    // TC data plane skips it as well.
 +    if ((config->flags & SB_EBPF_CGROUP_FLAG_PROCESS_BYPASS) != 0U && process_bypassed()) {
 +        mark_socket_bypass(get_socket_cookie(ctx));
 +        return 1;
@@ -968,12 +928,10 @@ index b24cac1..a69d50a 100644
      __u8 protocol;
      if (protocol_mode == CGROUP_PROTOCOL_TCP_ONLY) {
          if (!connect_hook || ctx->protocol != TCP_VALUE) return 1;
-@@ -805,6 +835,12 @@ INLINE int handle_v6(
+@@ -835,6 +862,10 @@ INLINE int handle_v6(
      const struct sb_ebpf_cgroup_control *config = control();
      if (config == 0) return 1;
      if (is_direct_self_bypassed(config)) return 1;
-+    // See handle_v4: the decision must precede every selector and travel to TC
-+    // as socket metadata.
 +    if ((config->flags & SB_EBPF_CGROUP_FLAG_PROCESS_BYPASS) != 0U && process_bypassed()) {
 +        mark_socket_bypass(get_socket_cookie(ctx));
 +        return 1;
@@ -981,11 +939,10 @@ index b24cac1..a69d50a 100644
      __u32 address[4];
      __builtin_memcpy(address, ctx->user_ip6, sizeof(address));
      __u8 protocol;
-@@ -1178,4 +1214,21 @@ INLINE int release_socket_notify(struct bpf_sock *ctx) {
+@@ -1209,4 +1240,20 @@ INLINE int release_socket_notify(struct bpf_sock *ctx) {
  SEC("cgroup/sock_release_cookie") int sb_ebpf_rel_cookie(struct bpf_sock *ctx) { return release_socket(ctx); }
  SEC("cgroup/sock_release_notify") int sb_ebpf_rel_notify(struct bpf_sock *ctx) { return release_socket_notify(ctx); }
  
-+
 +// Minimal process-bypass markers. When the interception happens in TC
 +// (local.data_plane=socket_assign) the full data plane must not be attached,
 +// because it would rewrite the destination as well. These four hooks only run

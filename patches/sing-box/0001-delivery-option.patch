@@ -127,12 +127,12 @@ index 3da9dc6e..0a379a7d 100644
  		"upload":      c.Upload.Load(),
  		"download":    c.Download.Load(),
 diff --git a/option/ebpf.go b/option/ebpf.go
-index fb2474a9..eba30873 100644
+index 8371d80f..146fe553 100644
 --- a/option/ebpf.go
 +++ b/option/ebpf.go
-@@ -26,30 +26,55 @@ type EBPFInboundOptions struct {
- 	FakeIPICMP string `json:"fakeip_icmp,omitempty" enum:"off,reply"`
- }
+@@ -7,6 +7,17 @@ import (
+ 	"github.com/sagernet/sing/common/json/badoption"
+ )
  
 +type EBPFExperimentalOptions struct {
 +	// Delivery selects the socket-assignment delivery link type. local and
@@ -145,51 +145,58 @@ index fb2474a9..eba30873 100644
 +	Delivery string `json:"delivery,omitempty" enum:"veth,netkit,netkit-l3,auto"`
 +}
 +
+ type EBPFInboundOptions struct {
+ 	Network    NetworkList      `json:"network,omitempty"`
+ 	UDPTimeout UDPTimeoutCompat `json:"udp_timeout,omitempty"`
+@@ -27,9 +38,13 @@ type EBPFInboundOptions struct {
+ }
+ 
  type EBPFLocalOptions struct {
--	Enabled              *bool                            `json:"enabled,omitempty"`
--	DNSMode              string                           `json:"dns_mode,omitempty" enum:"hijack,respect_policy,off"`
--	DataPlane            string                           `json:"data_plane,omitempty" enum:"cgroup,socket_assign"`
--	CgroupPath           string                           `json:"cgroup_path,omitempty"`
--	IPv6                 *bool                            `json:"ipv6,omitempty"`
--	BypassPrivateAddress *bool                            `json:"bypass_private_address,omitempty"`
--	BypassRuleSet        badoption.Listable[string]       `json:"bypass_rule_set,omitempty" reference:"rule_set"`
--	BypassExclude        badoption.Listable[netip.Prefix] `json:"bypass_exclude,omitempty"`
--	IncludeUID           badoption.Listable[uint32]       `json:"include_uid,omitempty"`
--	IncludeUIDRange      badoption.Listable[string]       `json:"include_uid_range,omitempty"`
--	ExcludeUID           badoption.Listable[uint32]       `json:"exclude_uid,omitempty"`
--	ExcludeUIDRange      badoption.Listable[string]       `json:"exclude_uid_range,omitempty"`
--	IncludeAndroidUser   badoption.Listable[int]          `json:"include_android_user,omitempty"`
--	IncludePackage       badoption.Listable[string]       `json:"include_package,omitempty"`
--	ExcludePackage       badoption.Listable[string]       `json:"exclude_package,omitempty"`
--	BypassPort           badoption.Listable[uint16]       `json:"bypass_port,omitempty"`
--	BypassPortRange      badoption.Listable[string]       `json:"bypass_port_range,omitempty"`
+-	Enabled              *bool                             `json:"enabled,omitempty"`
+-	DNSMode              string                            `json:"dns_mode,omitempty" enum:"hijack,respect_policy,off"`
+-	DataPlane            string                            `json:"data_plane,omitempty" enum:"cgroup,socket_assign"`
 +	Enabled   *bool  `json:"enabled,omitempty"`
 +	DNSMode   string `json:"dns_mode,omitempty" enum:"hijack,respect_policy,off"`
 +	DataPlane string `json:"data_plane,omitempty" enum:"cgroup,socket_assign"`
 +	// TCXPosition picks the TCX chain end: "head" (default) runs first,
 +	// "tail" runs last. TCXPriority overrides it when non-zero.
-+	TCXPriority          EBPFTCPriority `json:"tcx_priority,omitempty"`
-+	TCXPosition          string         `json:"tcx_position,omitempty" enum:"head,tail"`
-+	CgroupPath           string         `json:"cgroup_path,omitempty"`
-+	IPv6                 *bool          `json:"ipv6,omitempty"`
-+	BypassPrivateAddress *bool          `json:"bypass_private_address,omitempty"`
++	TCXPriority          EBPFTCPriority                    `json:"tcx_priority,omitempty"`
++	TCXPosition          string                            `json:"tcx_position,omitempty" enum:"head,tail"`
+ 	CgroupPath           string                            `json:"cgroup_path,omitempty"`
+ 	NetnsFilter          *bool                             `json:"netns_filter,omitempty"`
+ 	BypassMark           badoption.Listable[EBPFMarkMatch] `json:"bypass_mark,omitempty"`
+@@ -37,15 +52,21 @@ type EBPFLocalOptions struct {
+ 	BypassPrivateAddress *bool                             `json:"bypass_private_address,omitempty"`
+ 	BypassRuleSet        badoption.Listable[string]        `json:"bypass_rule_set,omitempty" reference:"rule_set"`
+ 	BypassExclude        badoption.Listable[netip.Prefix]  `json:"bypass_exclude,omitempty"`
+-	IncludeUID           badoption.Listable[uint32]        `json:"include_uid,omitempty"`
+-	IncludeUIDRange      badoption.Listable[string]        `json:"include_uid_range,omitempty"`
+-	ExcludeUID           badoption.Listable[uint32]        `json:"exclude_uid,omitempty"`
+-	ExcludeUIDRange      badoption.Listable[string]        `json:"exclude_uid_range,omitempty"`
+-	IncludeAndroidUser   badoption.Listable[int]           `json:"include_android_user,omitempty"`
+-	IncludePackage       badoption.Listable[string]        `json:"include_package,omitempty"`
+-	ExcludePackage       badoption.Listable[string]        `json:"exclude_package,omitempty"`
+-	BypassPort           badoption.Listable[uint16]        `json:"bypass_port,omitempty"`
+-	BypassPortRange      badoption.Listable[string]        `json:"bypass_port_range,omitempty"`
 +	// BypassProcess lists process names whose traffic is never proxied. The
 +	// name is matched as a prefix against the kernel's task comm, which is the
 +	// executable basename truncated to 15 bytes. Only data_plane=cgroup can
 +	// evaluate it, because the match runs in the caller's context, before any
 +	// DNS or port selector.
-+	BypassProcess      badoption.Listable[string]       `json:"bypass_process,omitempty"`
-+	BypassRuleSet      badoption.Listable[string]       `json:"bypass_rule_set,omitempty" reference:"rule_set"`
-+	BypassExclude      badoption.Listable[netip.Prefix] `json:"bypass_exclude,omitempty"`
-+	IncludeUID         badoption.Listable[uint32]       `json:"include_uid,omitempty"`
-+	IncludeUIDRange    badoption.Listable[string]       `json:"include_uid_range,omitempty"`
-+	ExcludeUID         badoption.Listable[uint32]       `json:"exclude_uid,omitempty"`
-+	ExcludeUIDRange    badoption.Listable[string]       `json:"exclude_uid_range,omitempty"`
-+	IncludeAndroidUser badoption.Listable[int]          `json:"include_android_user,omitempty"`
-+	IncludePackage     badoption.Listable[string]       `json:"include_package,omitempty"`
-+	ExcludePackage     badoption.Listable[string]       `json:"exclude_package,omitempty"`
-+	BypassPort         badoption.Listable[uint16]       `json:"bypass_port,omitempty"`
-+	BypassPortRange    badoption.Listable[string]       `json:"bypass_port_range,omitempty"`
++	BypassProcess      badoption.Listable[string] `json:"bypass_process,omitempty"`
++	IncludeUID         badoption.Listable[uint32] `json:"include_uid,omitempty"`
++	IncludeUIDRange    badoption.Listable[string] `json:"include_uid_range,omitempty"`
++	ExcludeUID         badoption.Listable[uint32] `json:"exclude_uid,omitempty"`
++	ExcludeUIDRange    badoption.Listable[string] `json:"exclude_uid_range,omitempty"`
++	IncludeAndroidUser badoption.Listable[int]    `json:"include_android_user,omitempty"`
++	IncludePackage     badoption.Listable[string] `json:"include_package,omitempty"`
++	ExcludePackage     badoption.Listable[string] `json:"exclude_package,omitempty"`
++	BypassPort         badoption.Listable[uint16] `json:"bypass_port,omitempty"`
++	BypassPortRange    badoption.Listable[string] `json:"bypass_port_range,omitempty"`
+ }
+ 
+ // EBPFMarkMatch bypasses a local flow when its packet mark matches Mark under Mask.
+@@ -55,9 +76,13 @@ type EBPFMarkMatch struct {
  }
  
  type EBPFSharedOptions struct {
@@ -262,7 +269,7 @@ index c6459deb..035f8bf6 100644
  		diagnostics.TC.DeliveryInterfaceIndex = tc.NetworkInfo.DeliveryInterfaceIndex
  		diagnostics.TC.RoutingMark = tc.NetworkInfo.RoutingMark
 diff --git a/protocol/ebpf/inbound.go b/protocol/ebpf/inbound.go
-index 49bf1941..5c949b8b 100644
+index a6f5f83f..2328630f 100644
 --- a/protocol/ebpf/inbound.go
 +++ b/protocol/ebpf/inbound.go
 @@ -31,6 +31,11 @@ const (
@@ -285,7 +292,7 @@ index 49bf1941..5c949b8b 100644
  	localRoutes                *commonEBPF.LocalRouteSet
  	selfBypass                 *commonEBPF.SelfBypass
  	processTracker             processTrackerOwner
-@@ -169,10 +175,14 @@ type Inbound struct {
+@@ -171,10 +177,14 @@ type Inbound struct {
  	sharedIPv6                bool
  	sharedBypassPrivate       bool
  	localBypassPort           []portRange
@@ -300,7 +307,7 @@ index 49bf1941..5c949b8b 100644
  	fakeIPIPv4Prefix          netip.Prefix
  	fakeIPIPv6Prefix          netip.Prefix
  	fakeIPICMPReply           bool
-@@ -307,6 +317,24 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
+@@ -314,6 +324,24 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
  			return nil, E.New("eBPF self-bypass sockets were not prepared")
  		}
  	}
@@ -325,7 +332,7 @@ index 49bf1941..5c949b8b 100644
  	inbound := &Inbound{
  		Adapter:        inbound.NewAdapter(C.TypeEBPF, tag),
  		ctx:            ctx,
-@@ -331,10 +359,14 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
+@@ -340,10 +368,14 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
  		sharedIPv6:          sharedEnabled && enabledByDefault(options.Shared.IPv6),
  		sharedBypassPrivate: options.Shared.BypassPrivateAddress == nil || *options.Shared.BypassPrivateAddress,
  		localBypassPort:     localBypassPort,
@@ -340,7 +347,7 @@ index 49bf1941..5c949b8b 100644
  		sharedIncludeMAC:    sharedIncludeMAC,
  		sharedExcludeMAC:    sharedExcludeMAC,
  		localPolicy: localUIDPolicy{
-@@ -430,3 +462,54 @@ func warnBypassPortConflicts(logger log.ContextLogger, scope, dnsMode string, po
+@@ -439,3 +471,54 @@ func warnBypassPortConflicts(logger log.ContextLogger, scope, dnsMode string, po
  		break
  	}
  }
@@ -396,7 +403,7 @@ index 49bf1941..5c949b8b 100644
 +	return priority, position, nil
 +}
 diff --git a/protocol/ebpf/inbound_connection.go b/protocol/ebpf/inbound_connection.go
-index ebb140f9..dfa165ee 100644
+index 998404a1..6fae62b8 100644
 --- a/protocol/ebpf/inbound_connection.go
 +++ b/protocol/ebpf/inbound_connection.go
 @@ -8,6 +8,7 @@ import (
@@ -466,22 +473,24 @@ index 8fbf697e..68adfcd5 100644
  	if i.processTracker != nil {
  		i.processTracker, processTrackerErr = closeProcessTrackerOwner(i.processTracker)
 diff --git a/protocol/ebpf/lifecycle_resources.go b/protocol/ebpf/lifecycle_resources.go
-index 1823ce48..d0dc17c5 100644
+index 4e36cf7f..04139a77 100644
 --- a/protocol/ebpf/lifecycle_resources.go
 +++ b/protocol/ebpf/lifecycle_resources.go
-@@ -29,6 +29,10 @@ func (i *Inbound) prepareCgroupBackend() error {
+@@ -30,7 +30,11 @@ func (i *Inbound) prepareCgroupBackend() error {
  		UDPTimeout:   i.udpTimeout,
  		Policy:       i.compiledPolicy,
- 		SelfBypass:   i.selfBypass,
+ 		BypassMarks:  i.bypassMarks,
+-		SelfBypass:   i.selfBypass,
 +		// The cgroup hooks decide the exclusion inside connect/sendmsg, so the
 +		// list has to reach the backend here; without it cgroup_process_bypass
 +		// stays empty and every process is proxied.
 +		BypassProcess: i.localBypassProcess,
- 	})
- 	if err != nil {
- 		return err
++		SelfBypass:    i.selfBypass,
+ 	}
+ 	if i.filterNetns {
+ 		cookie, err := i.listeners.networkNamespaceCookie()
 diff --git a/protocol/ebpf/lifecycle_start.go b/protocol/ebpf/lifecycle_start.go
-index 2ff83def..e4a67164 100644
+index 77d40020..053bf873 100644
 --- a/protocol/ebpf/lifecycle_start.go
 +++ b/protocol/ebpf/lifecycle_start.go
 @@ -122,6 +122,13 @@ func (i *Inbound) startInbound() error {
@@ -508,7 +517,7 @@ index 2ff83def..e4a67164 100644
  		EnableLocal:       localEnabled,
  		EnableShared:      sharedEnabled,
  		EnableIPv4:        true,
-@@ -583,3 +593,25 @@ func (i *Inbound) claimSelfBypass() error {
+@@ -586,3 +596,25 @@ func (i *Inbound) claimSelfBypass() error {
  	}
  	return nil
  }

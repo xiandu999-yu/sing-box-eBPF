@@ -14,14 +14,14 @@
 
 ---
 
-## 0. 基准：`d8a580e8` / 模块 `5b439298`（v0.1.0-beta.5，版本 `1.15.0-beta.1`）
+## 0. 基准：`463f196b` / 模块 `61687081`（2026-12-16，版本 `1.15.0-beta.1`）
 
 `ci/pins.env` 现在是：
 
 | 固定点 | commit | 内容 |
 | --- | --- | --- |
-| `SING_BOX_COMMIT` | `d8a580e8` `docs(ebpf): document inbound and build workflow` | 上游进入 **beta（1.15.0-beta.1）**，eBPF 分支重新落到新主线，`feat(ebpf): add inbound data plane and UDP optimizations` 带上此前 #22–#25 的 UDP 优化；主线新增 IKEv2 endpoint、MASQUE 互通、net/http HTTP/2 等。zip 与该 commit 逐字节一致。**零冲突**，补丁 15 文件 / 581 行 |
-| `MODULE_COMMIT` | `5b439298`（= tag `v0.1.0-beta.5`）`test(tc): verify return retiring ABI` | 内容与上一跳相同：统一共享 self-bypass map 的诊断元数据（`selfBypassMapMetadata`，只影响 diagnostics，不动 map 的 type/flags）、TC return retiring ABI 测试。sing-box 的 `go.mod` 现在直接写 `v0.1.0-beta.5`。模块补丁 26 文件 / 1772 行不变 |
+| `SING_BOX_COMMIT` | `463f196b` `fix(ebpf): enable verified UDP socket destruction notifications` | eBPF 侧新增 `local.netns_filter`（cgroup 网络命名空间过滤）、`local.bypass_mark`（fwmark 旁路）、TC 侧本地 mark 旁路与 netns 过滤、UDP 销毁通知；版本仍是 `beta.1`。zip 与该 commit 逐字节一致。补丁 15 文件 / 590 行（`option/ebpf.go` 保留上游新字段） |
+| `MODULE_COMMIT` | `61687081` `test(netns): wait for veth linkwatch before UDP traffic` | **110 个文件 / +7624**：`local.netns_filter`（`SO_NETNS_COOKIE`）、`local.bypass_mark`（SO_MARK 旁路策略，cgroup 与 TC 两侧）、TC netns helper 修复、UDP 销毁通知与恢复扫描退避。sing-box 的 `go.mod` 写的是 `8c42f47`（中间提交），这里固定到 tip（多 8 个提交）。模块补丁 26 文件 / 1729 行 |
 
 **7.3 兼容不变**：cilium `862b60f` 含 `64d4fa2`“parse and split 7.3 verifier errors”，
 Linux 7.3 的 `Reason:/Suggestion:` 结构化报告能被正确拆分。
@@ -108,9 +108,9 @@ link: github.com/sagernet/sing-box/service/oomkiller: invalid reference to encod
 
 `SelfBypass.RegisterSocket` / `UnregisterSocket` / `FallbackReason` / `RemoveAssignmentIfMatch` /
 `LastRepair` / `DeliveryKind` 和按次统计的 UDP admission 计数（token / peer / recovery）在
-`5b439298` 里都还在，补丁不需要额外接口。
+`61687081` 里都还在，补丁不需要额外接口。
 
-组装结果已实测编译通过：`d8a580e8` + 两份补丁 + `go mod replace ./module`，
+组装结果已实测编译通过：`463f196b` + 两份补丁 + `go mod replace ./module`，
 `-tags with_ebpf,with_clash_api,with_quic,with_utls,with_gvisor,with_wireguard,badlinkname`，
 `-ldflags "-checklinkname=0 …"`；`sing-box check` 用带 `bypass_process` / `netkit-l3` /
 `socket_assign` 的配置跑通，非法 `delivery` 与非法 `tcx_position` 仍然被拒。
