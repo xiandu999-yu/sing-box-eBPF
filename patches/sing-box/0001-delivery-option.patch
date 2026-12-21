@@ -11,7 +11,7 @@ index 196f4e95..68c9a8f9 100644
  	NetworkNamespace          string                 `json:"network_namespace"`
  	DeliveryInterfaceIndex    int                    `json:"delivery_interface_index"`
 diff --git a/box.go b/box.go
-index 4a9bf11a..5d7fe84e 100644
+index 0e6504de..30ae5f23 100644
 --- a/box.go
 +++ b/box.go
 @@ -114,6 +114,12 @@ func New(options Options) (instance *Box, err error) {
@@ -28,34 +28,26 @@ index 4a9bf11a..5d7fe84e 100644
  	endpointRegistry := service.FromContext[adapter.EndpointRegistry](ctx)
  	inboundRegistry := service.FromContext[adapter.InboundRegistry](ctx)
 diff --git a/cmd/sing-box/cmd_tools_ebpf.go b/cmd/sing-box/cmd_tools_ebpf.go
-index eadef9e4..f0fd6be8 100644
+index e5426eff..870020bc 100644
 --- a/cmd/sing-box/cmd_tools_ebpf.go
 +++ b/cmd/sing-box/cmd_tools_ebpf.go
-@@ -7,6 +7,7 @@ import (
- 	"os"
- 
- 	commonEBPF "github.com/CHIZI-0618/sing-ebpf"
-+	ebpfRuntime "github.com/CHIZI-0618/sing-ebpf/runtime"
- 	"github.com/sagernet/sing-box/log"
- 
- 	"github.com/spf13/cobra"
-@@ -24,6 +25,7 @@ var (
- 	commandEBPFStatusJSON       bool
- 	commandEBPFStatusFakeIPICMP bool
+@@ -28,6 +28,7 @@ var (
  	commandEBPFStatusProcess    bool
+ 	commandEBPFCleanupInterface string
+ 	commandEBPFCleanupApply     bool
 +	commandEBPFStatusDelivery   string
  )
  
  var commandEBPF = &cobra.Command{
-@@ -54,6 +56,7 @@ func init() {
- 	commandEBPFStatus.Flags().BoolVar(&commandEBPFStatusJSON, "json", false, "Write the report as JSON")
- 	commandEBPFStatus.Flags().BoolVar(&commandEBPFStatusFakeIPICMP, "fakeip-icmp", false, "Also inspect fakeip_icmp=reply support")
- 	commandEBPFStatus.Flags().BoolVar(&commandEBPFStatusProcess, "process-tracking", false, "Also inspect optional process tracking support")
+@@ -71,6 +72,7 @@ func init() {
+ 	commandEBPFCleanupTC.Flags().StringVar(&commandEBPFCleanupInterface, "interface", "", "Interface to inspect (required)")
+ 	commandEBPFCleanupTC.Flags().BoolVar(&commandEBPFCleanupApply, "apply", false, "Delete exact stale sing-ebpf TC filters (default: preview only)")
+ 	_ = commandEBPFCleanupTC.MarkFlagRequired("interface")
 +	commandEBPFStatus.Flags().StringVar(&commandEBPFStatusDelivery, "probe-delivery", "", "Create and remove a delivery pair of this kind: veth, netkit or auto")
  	commandEBPF.AddCommand(commandEBPFStatus)
+ 	commandEBPF.AddCommand(commandEBPFCleanupTC)
  	commandTools.AddCommand(commandEBPF)
- }
-@@ -64,6 +67,13 @@ func runEBPFStatus() error {
+@@ -105,6 +107,13 @@ func runEBPFStatus() error {
  	if commandEBPFStatusInterface != "" {
  		interfaceNames = []string{commandEBPFStatusInterface}
  	}
@@ -127,7 +119,7 @@ index 3da9dc6e..0a379a7d 100644
  		"upload":      c.Upload.Load(),
  		"download":    c.Download.Load(),
 diff --git a/option/ebpf.go b/option/ebpf.go
-index 8371d80f..146fe553 100644
+index 94f6cf2e..1277a927 100644
 --- a/option/ebpf.go
 +++ b/option/ebpf.go
 @@ -7,6 +7,17 @@ import (
@@ -196,23 +188,47 @@ index 8371d80f..146fe553 100644
  }
  
  // EBPFMarkMatch bypasses a local flow when its packet mark matches Mark under Mask.
-@@ -55,9 +76,13 @@ type EBPFMarkMatch struct {
+@@ -55,21 +76,25 @@ type EBPFMarkMatch struct {
  }
  
  type EBPFSharedOptions struct {
--	Enabled              *bool                            `json:"enabled,omitempty"`
--	DefaultInterface     bool                             `json:"default_interface,omitempty"`
--	DataPlane            string                           `json:"data_plane,omitempty" enum:"socket_assign,packet_rewrite"`
-+	Enabled          *bool  `json:"enabled,omitempty"`
-+	DefaultInterface bool   `json:"default_interface,omitempty"`
-+	DataPlane        string `json:"data_plane,omitempty" enum:"socket_assign,packet_rewrite"`
+-	Enabled                       *bool                            `json:"enabled,omitempty"`
+-	AllowDefaultUpstreamInterface bool                             `json:"allow_default_upstream_interface,omitempty"`
+-	DataPlane                     string                           `json:"data_plane,omitempty" enum:"socket_assign,packet_rewrite"`
+-	DNSMode                       string                           `json:"dns_mode,omitempty" enum:"hijack,respect_policy,off"`
+-	Interface                     badoption.Listable[string]       `json:"interface,omitempty"`
+-	IPv6                          *bool                            `json:"ipv6,omitempty"`
+-	BypassPrivateAddress          *bool                            `json:"bypass_private_address,omitempty"`
+-	BypassRuleSet                 badoption.Listable[string]       `json:"bypass_rule_set,omitempty" reference:"rule_set"`
+-	BypassExclude                 badoption.Listable[netip.Prefix] `json:"bypass_exclude,omitempty"`
+-	IncludeSourceCIDR             badoption.Listable[netip.Prefix] `json:"include_source_cidr,omitempty"`
+-	ExcludeSourceCIDR             badoption.Listable[netip.Prefix] `json:"exclude_source_cidr,omitempty"`
+-	IncludeMACAddress             badoption.Listable[string]       `json:"include_mac_address,omitempty"`
+-	ExcludeMACAddress             badoption.Listable[string]       `json:"exclude_mac_address,omitempty"`
+-	BypassPort                    badoption.Listable[uint16]       `json:"bypass_port,omitempty"`
+-	BypassPortRange               badoption.Listable[string]       `json:"bypass_port_range,omitempty"`
++	Enabled                       *bool  `json:"enabled,omitempty"`
++	AllowDefaultUpstreamInterface bool   `json:"allow_default_upstream_interface,omitempty"`
++	DataPlane                     string `json:"data_plane,omitempty" enum:"socket_assign,packet_rewrite"`
 +	// TCXPosition picks the TCX chain end: "head" (default) runs first,
 +	// "tail" runs last. TCXPriority overrides it when non-zero.
 +	TCXPriority          EBPFTCPriority                   `json:"tcx_priority,omitempty"`
 +	TCXPosition          string                           `json:"tcx_position,omitempty" enum:"head,tail"`
- 	DNSMode              string                           `json:"dns_mode,omitempty" enum:"hijack,respect_policy,off"`
- 	Interface            badoption.Listable[string]       `json:"interface,omitempty"`
- 	IPv6                 *bool                            `json:"ipv6,omitempty"`
++	DNSMode              string                           `json:"dns_mode,omitempty" enum:"hijack,respect_policy,off"`
++	Interface            badoption.Listable[string]       `json:"interface,omitempty"`
++	IPv6                 *bool                            `json:"ipv6,omitempty"`
++	BypassPrivateAddress *bool                            `json:"bypass_private_address,omitempty"`
++	BypassRuleSet        badoption.Listable[string]       `json:"bypass_rule_set,omitempty" reference:"rule_set"`
++	BypassExclude        badoption.Listable[netip.Prefix] `json:"bypass_exclude,omitempty"`
++	IncludeSourceCIDR    badoption.Listable[netip.Prefix] `json:"include_source_cidr,omitempty"`
++	ExcludeSourceCIDR    badoption.Listable[netip.Prefix] `json:"exclude_source_cidr,omitempty"`
++	IncludeMACAddress    badoption.Listable[string]       `json:"include_mac_address,omitempty"`
++	ExcludeMACAddress    badoption.Listable[string]       `json:"exclude_mac_address,omitempty"`
++	BypassPort           badoption.Listable[uint16]       `json:"bypass_port,omitempty"`
++	BypassPortRange      badoption.Listable[string]       `json:"bypass_port_range,omitempty"`
+ }
+ 
+ // EffectiveEnablement returns the local and shared paths selected by the
 diff --git a/option/experimental.go b/option/experimental.go
 index bf144ad4..48a55ebc 100644
 --- a/option/experimental.go
@@ -257,7 +273,7 @@ index 8148b78a..efad6721 100644
  	}))
  }
 diff --git a/protocol/ebpf/diagnostics_snapshot.go b/protocol/ebpf/diagnostics_snapshot.go
-index c6459deb..035f8bf6 100644
+index 0b6d556e..f399972d 100644
 --- a/protocol/ebpf/diagnostics_snapshot.go
 +++ b/protocol/ebpf/diagnostics_snapshot.go
 @@ -130,6 +130,7 @@ func (i *Inbound) diagnosticsLocked() EBPFDiagnostics {
@@ -429,7 +445,7 @@ index 998404a1..6fae62b8 100644
  		return
  	}
 diff --git a/protocol/ebpf/interface_topology.go b/protocol/ebpf/interface_topology.go
-index 4781da99..370b8b3c 100644
+index 00f29f58..ce63d625 100644
 --- a/protocol/ebpf/interface_topology.go
 +++ b/protocol/ebpf/interface_topology.go
 @@ -17,7 +17,24 @@ func (i *Inbound) repairTCInfrastructure() (bool, error) {
@@ -490,7 +506,7 @@ index 4e36cf7f..04139a77 100644
  	if i.filterNetns {
  		cookie, err := i.listeners.networkNamespaceCookie()
 diff --git a/protocol/ebpf/lifecycle_start.go b/protocol/ebpf/lifecycle_start.go
-index 77d40020..053bf873 100644
+index f0941123..7e024ef2 100644
 --- a/protocol/ebpf/lifecycle_start.go
 +++ b/protocol/ebpf/lifecycle_start.go
 @@ -122,6 +122,13 @@ func (i *Inbound) startInbound() error {

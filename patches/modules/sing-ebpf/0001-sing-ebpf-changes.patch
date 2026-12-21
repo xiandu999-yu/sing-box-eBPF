@@ -252,10 +252,10 @@ index 5d31142..58195a1 100644
  
  func DefaultCgroupMapCapacity() CgroupMapCapacity {
 diff --git a/internal/core/cgroup_backend.go b/internal/core/cgroup_backend.go
-index 6992d70..6449241 100644
+index 17d492c..68a0497 100644
 --- a/internal/core/cgroup_backend.go
 +++ b/internal/core/cgroup_backend.go
-@@ -111,6 +111,8 @@ type cgroupRuntime struct {
+@@ -112,6 +112,8 @@ type cgroupRuntime struct {
  }
  
  type CgroupBackend struct {
@@ -264,7 +264,7 @@ index 6992d70..6449241 100644
  	access                 sync.RWMutex
  	health                 backendHealth
  	recovery               cgroupRecoveryStore
-@@ -186,14 +188,16 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
+@@ -187,14 +189,16 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
  			return nil, err
  		}
  	}
@@ -289,7 +289,7 @@ index 6992d70..6449241 100644
  	}
  	udpTimeoutSeconds := uint32(0)
  	if config.EnableUDP {
-@@ -256,12 +260,17 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
+@@ -257,12 +261,17 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
  	socketReleaseSupported := false
  	skStorage := cgroupSocketStorageSupported()
  	coarseTimeSupported := false
@@ -310,7 +310,7 @@ index 6992d70..6449241 100644
  		}
  	}
  	runtimeState := &cgroupRuntime{
-@@ -310,6 +319,11 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
+@@ -311,6 +320,11 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
  		}
  		return nil, err
  	}
@@ -322,7 +322,7 @@ index 6992d70..6449241 100644
  	backend := &CgroupBackend{
  		mapCapacity:         mapCapacity,
  		runtime:             runtimeState,
-@@ -336,6 +350,8 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
+@@ -337,6 +351,8 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
  		selfBypassTGID:      config.selfBypassTGID,
  		bypassIPv4CIDR:      slices.Clone(policy.localInitialBypass.ipv4),
  		bypassIPv6CIDR:      slices.Clone(policy.localInitialBypass.ipv6),
@@ -344,7 +344,7 @@ index 7c90299..8b4710f 100644
  		"cgroup_host_ipv6":         configuredPolicyMap(mapSpecOverride{name: "sb_cg_host6", mapType: CiliumEBPF.Hash, maxEntries: maxHostAddressPolicyEntries, flags: bpfFlagNoPrealloc}),
  		"cgroup_udp_release_watch": {
 diff --git a/internal/core/cgroup_program.go b/internal/core/cgroup_program.go
-index 4f72cf1..40b10e0 100644
+index ee6654f..8297514 100644
 --- a/internal/core/cgroup_program.go
 +++ b/internal/core/cgroup_program.go
 @@ -30,7 +30,9 @@ func (b *CgroupBackend) loadPrograms(listenerPort uint16) error {
@@ -358,7 +358,7 @@ index 4f72cf1..40b10e0 100644
  		return E.New("missing eBPF redirect listener port")
  	}
  	b.listenerPort = listenerPort
-@@ -187,7 +189,8 @@ func coarseTimeUnavailable(err error) bool {
+@@ -200,7 +202,8 @@ func coarseTimeUnavailable(err error) bool {
  }
  
  func (b *CgroupBackend) validateCgroupProgramSet(programs []*CiliumEBPF.Program) error {
@@ -368,7 +368,7 @@ index 4f72cf1..40b10e0 100644
  		return nil
  	}
  	if len(programs) <= cgroupProgramSocketRelease {
-@@ -204,6 +207,17 @@ func (b *CgroupBackend) validateCgroupProgramSet(programs []*CiliumEBPF.Program)
+@@ -217,6 +220,17 @@ func (b *CgroupBackend) validateCgroupProgramSet(programs []*CiliumEBPF.Program)
  }
  
  func (b *CgroupBackend) cgroupProgramEnabled(slot int) bool {
@@ -386,7 +386,7 @@ index 4f72cf1..40b10e0 100644
  	enableIPv4 := b.redirectIPv4.IsValid()
  	enableIPv6 := b.enableIPv6
  	switch slot {
-@@ -292,6 +306,17 @@ func (b *CgroupBackend) updateCgroupControl(listenerPort uint16) error {
+@@ -305,6 +319,17 @@ func (b *CgroupBackend) updateCgroupControl(listenerPort uint16) error {
  	if b.runtime.udp_release_observer {
  		flags |= cgroupFlagUDPReleaseNotify
  	}
@@ -711,7 +711,7 @@ index 0000000..80d573b
 +	return key, nil
 +}
 diff --git a/internal/core/tc.go b/internal/core/tc.go
-index 29e0a30..eae1ec2 100644
+index 65e5ebf..1516b6d 100644
 --- a/internal/core/tc.go
 +++ b/internal/core/tc.go
 @@ -120,7 +120,14 @@ type TCConfig struct {
@@ -730,7 +730,7 @@ index 29e0a30..eae1ec2 100644
  	// BypassMarks bypass local egress packets when (skb mark & Mask) == Mark.
  	// This is an advanced opt-in policy and does not affect shared traffic.
  	BypassMarks []MarkMatch
-@@ -209,6 +216,9 @@ type TCBackend struct {
+@@ -210,6 +217,9 @@ type TCBackend struct {
  	udpListenerEnabled  [2]bool
  	programsExposed     bool
  	control             tcControl
@@ -740,7 +740,7 @@ index 29e0a30..eae1ec2 100644
  	controlMapFD        int
  	bypassPolicy        tcBypassPolicy
  	bypassPolicyMap     *CiliumEBPF.Map
-@@ -404,6 +414,9 @@ func prepareTC(config TCConfig, forceLegacyTCP bool) (*TCBackend, error) {
+@@ -405,6 +415,9 @@ func prepareTC(config TCConfig, forceLegacyTCP bool) (*TCBackend, error) {
  		controlValue.Flags |= tcFlagSharedBypassIPv6
  	}
  	backend := &TCBackend{
@@ -749,8 +749,8 @@ index 29e0a30..eae1ec2 100644
 +		tcxPriority:         config.TCXPriority,
  		selections:          selections,
  		runtime:             &tcRuntime{maps: maps, mapMetadata: mapMetadataFromOverrides(mapOverrides), programs: loadedPrograms},
- 		tcpListenerMap:      config.EnableTCP && !legacyTCP,
-@@ -1367,6 +1380,14 @@ func (b *TCBackend) LoadPrivateLookup(ifindex, generation uint32) (*CiliumEBPF.C
+ 		tcpListenerMap:      config.EnableTCP && !legacyTCP && sockmap,
+@@ -1376,6 +1389,14 @@ func (b *TCBackend) LoadPrivateLookup(ifindex, generation uint32) (*CiliumEBPF.C
  	return objects, nil
  }
  

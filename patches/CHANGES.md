@@ -14,14 +14,14 @@
 
 ---
 
-## 0. 基准：`463f196b` / 模块 `61687081`（2026-12-16，版本 `1.15.0-beta.1`）
+## 0. 基准：`37d0a0c0` / 模块 `3f431f8a`（2026-12-21，版本 `1.15.0-beta.4`）
 
 `ci/pins.env` 现在是：
 
 | 固定点 | commit | 内容 |
 | --- | --- | --- |
-| `SING_BOX_COMMIT` | `463f196b` `fix(ebpf): enable verified UDP socket destruction notifications` | eBPF 侧新增 `local.netns_filter`（cgroup 网络命名空间过滤）、`local.bypass_mark`（fwmark 旁路）、TC 侧本地 mark 旁路与 netns 过滤、UDP 销毁通知；版本仍是 `beta.1`。zip 与该 commit 逐字节一致。补丁 15 文件 / 590 行（`option/ebpf.go` 保留上游新字段） |
-| `MODULE_COMMIT` | `61687081` `test(netns): wait for veth linkwatch before UDP traffic` | **110 个文件 / +7624**：`local.netns_filter`（`SO_NETNS_COOKIE`）、`local.bypass_mark`（SO_MARK 旁路策略，cgroup 与 TC 两侧）、TC netns helper 修复、UDP 销毁通知与恢复扫描退避。sing-box 的 `go.mod` 写的是 `8c42f47`（中间提交），这里固定到 tip（多 8 个提交）。模块补丁 26 文件 / 1729 行 |
+| `SING_BOX_COMMIT` | `37d0a0c0` `Rename shared default upstream interface option` | eBPF 分支重新基于 **v1.15.0-beta.4**（仓库已移除 `docs/changelog.md`，版本按上游 release tag）；新增 `tools ebpf cleanup-tc`（安全清理残留 TC filter）；`shared.default_interface` 改名为 **`shared.allow_default_upstream_interface`**。zip 与该 commit 逐字节一致。补丁 15 文件 / 606 行 |
+| `MODULE_COMMIT` | `3f431f8a` `test: locate repository root in object matrix test` | 包结构重构（`internal/selection`、`internal/policy`、`internal/ownership`）、安全的 stale TC filter 清理 API、SOCKMAP 不可用时回退直接 UDP lookup（#15）。sing-box 的 `go.mod` 写的是 `8016b85`（中间提交），这里固定到 tip。模块补丁 26 文件 / 1729 行 |
 
 **7.3 兼容不变**：cilium `862b60f` 含 `64d4fa2`“parse and split 7.3 verifier errors”，
 Linux 7.3 的 `Reason:/Suggestion:` 结构化报告能被正确拆分。
@@ -54,6 +54,7 @@ marker-only 启动曾因把 cgroup_socket_bypass 覆写成 LRUHash 而 FATAL）�
 
 | 固定点 | 内容 |
 | --- | --- |
+| `463f196b` / `61687081` | netns 过滤、fwmark 旁路；process-bypass 标志挪到 bit 20（与上游 bypass-mark 冲突） |
 | `bce94e18` / `2daaa6dc` | 版本升到 `alpha.17`；模块 110 文件重写 delivery 选择；我们把 delivery 选项（含 netkit-l3）移植到新框架 |
 | `b0f6c31d` / `639f5b7a` | UDP 批量与查找诊断（schema 36）、模块新增可选 UDP SK_LOOKUP delivery；4 处合并 |
 | `177d4978` / `6faf6a37` | TC assignment 查找诊断、减少 TC UDP 批量状态重复计算；零冲突 |
@@ -108,9 +109,9 @@ link: github.com/sagernet/sing-box/service/oomkiller: invalid reference to encod
 
 `SelfBypass.RegisterSocket` / `UnregisterSocket` / `FallbackReason` / `RemoveAssignmentIfMatch` /
 `LastRepair` / `DeliveryKind` 和按次统计的 UDP admission 计数（token / peer / recovery）在
-`61687081` 里都还在，补丁不需要额外接口。
+`3f431f8a` 里都还在，补丁不需要额外接口。
 
-组装结果已实测编译通过：`463f196b` + 两份补丁 + `go mod replace ./module`，
+组装结果已实测编译通过：`37d0a0c0` + 两份补丁 + `go mod replace ./module`，
 `-tags with_ebpf,with_clash_api,with_quic,with_utls,with_gvisor,with_wireguard,badlinkname`，
 `-ldflags "-checklinkname=0 …"`；`sing-box check` 用带 `bypass_process` / `netkit-l3` /
 `socket_assign` 的配置跑通，非法 `delivery` 与非法 `tcx_position` 仍然被拒。
