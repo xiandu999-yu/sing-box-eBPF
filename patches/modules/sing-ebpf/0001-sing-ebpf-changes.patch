@@ -60,7 +60,7 @@ index 0000000..0ef39f6
 +          if-no-files-found: error
 +          retention-days: 7
 diff --git a/api.go b/api.go
-index f410473..2924658 100644
+index 309801c..8b60f71 100644
 --- a/api.go
 +++ b/api.go
 @@ -302,25 +302,75 @@ type CgroupConfig struct {
@@ -176,6 +176,14 @@ index f410473..2924658 100644
  		Policy:             config.Policy,
  		BypassMarks:        config.BypassMarks,
  		FilterNetns:        config.FilterNetns,
+@@ -715,7 +774,6 @@ func ReclaimCgroup(cgroupPath string) error { return core.ReclaimCgroup(cgroupPa
+ // install, are never touched.
+ func ReclaimRedirectRoutes() error { return core.ReclaimRedirectRoutes() }
+ 
+-
+ func ClassifyTCLinkFraming(encapsulation string, hardwareType int) TCLinkFraming {
+ 	return core.ClassifyTCLinkFraming(encapsulation, hardwareType)
+ }
 diff --git a/internal/core/access.go b/internal/core/access.go
 index ffd442d..91d9795 100644
 --- a/internal/core/access.go
@@ -766,10 +774,10 @@ index 65e5ebf..1516b6d 100644
  	if skLookup {
  		return b.program(tcProgramDeliveryIngressSKLookup)
 diff --git a/internal/core/tc_return.go b/internal/core/tc_return.go
-index 3b0daeb..c652629 100644
+index 0aa5e19..a705bc7 100644
 --- a/internal/core/tc_return.go
 +++ b/internal/core/tc_return.go
-@@ -93,7 +93,9 @@ func (b *TCBackend) AcquireReturnRoute(protocol uint8, source, destination netip
+@@ -116,7 +116,9 @@ func (b *TCBackend) AcquireReturnRoute(protocol uint8, source, destination netip
  		return TCReturnHandle{}, unix.ENOENT
  	}
  	if value.NetworkGeneration&tcReturnRetiring != 0 {
@@ -1188,7 +1196,7 @@ index c21b1b1..e7630ba 100644
  			t.Fatal("veth attempted after successful netkit setup")
  		}
 diff --git a/runtime/tc_delivery.go b/runtime/tc_delivery.go
-index e72336d..46e5787 100644
+index 9707851..0448b99 100644
 --- a/runtime/tc_delivery.go
 +++ b/runtime/tc_delivery.go
 @@ -4,6 +4,7 @@ package runtime
@@ -1199,9 +1207,9 @@ index e72336d..46e5787 100644
  	"errors"
  	"fmt"
  	"net"
-@@ -45,6 +46,54 @@ func tcDeliveryMACAddress(link netlink.Link) (commonEBPF.MACAddress, bool) {
- 	return address, true
- }
+@@ -54,6 +55,54 @@ const (
+ 	tcDeliveryNameSuffixLength = 8
+ )
  
 +// nextTCDeliveryPairNames allocates the host and peer names of one delivery
 +// pair. Linux caps interface names at 15 characters, so "sing-box-veth-<rand>"
@@ -1327,7 +1335,7 @@ index 0000000..8543573
 +	}
 +}
 diff --git a/runtime/tc_isolated_delivery.go b/runtime/tc_isolated_delivery.go
-index d791004..47cb919 100644
+index 8443ffb..8c90cfe 100644
 --- a/runtime/tc_isolated_delivery.go
 +++ b/runtime/tc_isolated_delivery.go
 @@ -52,60 +52,72 @@ func (d *tcDataPlane) inNamespace(block func() error) error {
@@ -1464,7 +1472,7 @@ index d791004..47cb919 100644
  		return owner, E.New("netkit candidate created link type ", host.Type())
  	}
  	owner.redirect = host
-@@ -191,7 +199,7 @@ func (d *tcDataPlane) createIsolatedTCDeliveryCandidate(kind string) (*tcDeliver
+@@ -195,7 +203,7 @@ func (d *tcDataPlane) createIsolatedTCDeliveryCandidate(kind string) (*tcDeliver
  		return owner, err
  	}
  	mac, valid := tcDeliveryMACAddress(owner.delivery)
@@ -1473,9 +1481,9 @@ index d791004..47cb919 100644
  		return owner, E.New("invalid TC namespace peer MAC")
  	}
  	if err = d.backend.SetDeliveryInterface(uint32(owner.redirect.Attrs().Index), mac); err != nil {
-@@ -378,8 +386,10 @@ func (d *tcDeliveryLink) healthyIsolated(priority uint16) (bool, error) {
- 	if d.redirect.Attrs().Flags&net.FlagUp == 0 {
- 		return false, nil
+@@ -385,8 +393,10 @@ func (d *tcDeliveryLink) healthyIsolated(priority uint16) (bool, error) {
+ 	if clean, cleanErr := d.hostLinkClean(); cleanErr != nil || !clean {
+ 		return false, cleanErr
  	}
 -	if mac, valid := tcDeliveryMACAddress(d.delivery); !valid || mac != d.deliveryMAC {
 -		return false, nil
@@ -1486,8 +1494,8 @@ index d791004..47cb919 100644
  	}
  	if d.hookSelection.Selected == "clsact" {
  		live, err = tcFilterAttached(d.redirect, netlink.HANDLE_MIN_INGRESS, "sb_tc_return", tcReturnFilterHandle, priority)
-@@ -430,16 +440,18 @@ func (d *tcDeliveryLink) repairIsolated(backend *commonEBPF.TCBackend, priority
- 	changed := false
+@@ -445,16 +455,18 @@ func (d *tcDeliveryLink) repairIsolatedPair(backend *commonEBPF.TCBackend, prior
+ 	var err error
  	// Anything that changes the private end's address after creation leaves
  	// the backend addressing frames to a MAC the interface no longer accepts.
 -	mac, valid := tcDeliveryMACAddress(d.delivery)
