@@ -14,14 +14,14 @@
 
 ---
 
-## 0. 基准：`7744f985` / 模块 `3b5999d8`（2026-12-22，版本 `1.15.0-beta.4`）
+## 0. 基准：`a3346edb` / 模块 `57b271b3`（2026-12-24，版本 `1.15.0-beta.4`）
 
 `ci/pins.env` 现在是：
 
 | 固定点 | commit | 内容 |
 | --- | --- | --- |
-| `SING_BOX_COMMIT` | `7744f985` `service: improve systemd startup and eBPF cleanup` | 15 个 commit：UDP 读窗口自适应（`56b7f981`）、UDP GSO 批次保留 OOB（`800c42c3`）、被拒 UDP 回复进诊断（`94778a32`）、释放的 TC 流更早回收（`2109603b`）、TC 返回清理按 deadline 调度（`06efd8db`）、TC 清理/回收工具（`c083d052`）。版本仍 `beta.4`。zip 与该 commit 逐字节一致。补丁 15 文件 / 606 行 |
-| `MODULE_COMMIT` | `3b5999d8` `cgroup: let a supervisor reclaim the programs of a crashed backend (#24)` | 9 个提交 / 51 文件（#16–#24）：supervisor 回收崩溃后端的 cgroup 程序、shared flow 宽限期回收、netkit 不再丢并发的 UDP 首包、socket_assign 内部网卡与重定向路由不再影响主机路由、nested PID namespace 下解析 self-bypass TGID。sing-box 的 `go.mod` 已指到同一 tip。模块补丁 26 文件 / 1737 行 |
+| `SING_BOX_COMMIT` | `a3346edb` `fix(ebpf): register ikev2-server UDP listeners for self-bypass (#28)` | 10 个 commit：复用跨流冲突的存活 UDP 绑定（`f27c1c51`）、TCP 元数据只保留共享源 MAC（`75acb925`）、进程缓存扫描跳过未过期项（`f8a30995`）、ikev2-server UDP 监听登记 self-bypass（`a3346edb`）。版本仍 `beta.4`（上游已有 `v1.15.0-beta.5`，但本分支未落到它）。zip 与该 commit 逐字节一致。补丁 15 文件 / 606 行 |
+| `MODULE_COMMIT` | `57b271b3` `test(tc): check mark preservation across dual-stack TCP and UDP decisions` | 40 个文件：verified `bpf_redirect_peer` 共享 delivery（`2e1f590`）、netkit private ingress / preallocated return headroom（`2400612`）、UDP mirror 对私有 netkit 跳过（`082efbc`）、veth ingress 回退（`88d039a`）。sing-box 的 `go.mod` 已指到同一 tip。模块补丁 26 文件 / 1741 行 |
 
 **7.3 兼容不变**：cilium `862b60f` 含 `64d4fa2`“parse and split 7.3 verifier errors”，
 Linux 7.3 的 `Reason:/Suggestion:` 结构化报告能被正确拆分。
@@ -54,6 +54,7 @@ marker-only 启动曾因把 cgroup_socket_bypass 覆写成 LRUHash 而 FATAL）�
 
 | 固定点 | 内容 |
 | --- | --- |
+| `7744f985` / `3b5999d8` | UDP 读窗口/GSO OOB/TC 清理改进；supervisor 回收 cgroup 程序、netkit UDP 首包 |
 | `37d0a0c0` / `3f431f8a` | 重定基到 `beta.4`；`shared.default_interface` 改名 `allow_default_upstream_interface`；`tools ebpf cleanup-tc` |
 | `463f196b` / `61687081` | netns 过滤、fwmark 旁路；process-bypass 标志挪到 bit 20（与上游 bypass-mark 冲突） |
 | `bce94e18` / `2daaa6dc` | 版本升到 `alpha.17`；模块 110 文件重写 delivery 选择；我们把 delivery 选项（含 netkit-l3）移植到新框架 |
@@ -80,6 +81,12 @@ link: github.com/sagernet/sing-box/service/oomkiller: invalid reference to encod
 
 `OpenWrt/sing-box/Makefile` 的 `GO_PKG_LDFLAGS` 和 `build.yml` 的 `$(cat release/LDFLAGS)`
 都已经带了这个开关，只有手写 `go build` 时容易漏。
+
+**新增（2026-12-24）：`experimental.ebpf.mtu`。** 整数，默认 **1500**，可自定义为 1500 以上的值
+（上限 65535）；所有 delivery kind（veth / netkit / netkit-l3）的 delivery pair 未配置时均为 1500，
+配置后用 `netlink.LinkSetMTU` 覆盖两端。sing-box 侧校验
+`experimental.ebpf.mtu must be between 1500 and 65535`，模块侧 `TCConfig.MTU` 再校验一次。
+`docs/schema.json` 重新生成（16 文件 / 745 行补丁）。
 
 更早的几跳记录：
 
@@ -110,9 +117,9 @@ link: github.com/sagernet/sing-box/service/oomkiller: invalid reference to encod
 
 `SelfBypass.RegisterSocket` / `UnregisterSocket` / `FallbackReason` / `RemoveAssignmentIfMatch` /
 `LastRepair` / `DeliveryKind` 和按次统计的 UDP admission 计数（token / peer / recovery）在
-`3b5999d8` 里都还在，补丁不需要额外接口。
+`57b271b3` 里都还在，补丁不需要额外接口。
 
-组装结果已实测编译通过：`7744f985` + 两份补丁 + `go mod replace ./module`，
+组装结果已实测编译通过：`a3346edb` + 两份补丁 + `go mod replace ./module`，
 `-tags with_ebpf,with_clash_api,with_quic,with_utls,with_gvisor,with_wireguard,badlinkname`，
 `-ldflags "-checklinkname=0 …"`；`sing-box check` 用带 `bypass_process` / `netkit-l3` /
 `socket_assign` 的配置跑通，非法 `delivery` 与非法 `tcx_position` 仍然被拒。

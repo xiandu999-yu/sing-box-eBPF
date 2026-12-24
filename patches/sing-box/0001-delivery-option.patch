@@ -61,6 +61,105 @@ index b30da567..ea24fb34 100644
  	report, err := commonEBPF.ProbeKernel(commonEBPF.KernelProbeOptions{
  		Mode:                mode,
  		LocalDataPlane:      commonEBPF.KernelProbeDataPlane(commandEBPFStatusLocal),
+diff --git a/docs/schema.json b/docs/schema.json
+index 803ac817..985e327b 100644
+--- a/docs/schema.json
++++ b/docs/schema.json
+@@ -3488,6 +3488,26 @@
+       "type": "string",
+       "pattern": "^[-+]?(((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|µs|μs|ms|s|m|h|d))+|0)$"
+     },
++    "EBPFExperimentalOptions": {
++      "type": "object",
++      "properties": {
++        "delivery": {
++          "type": "string",
++          "enum": [
++            "veth",
++            "netkit",
++            "netkit-l3",
++            "auto"
++          ]
++        },
++        "mtu": {
++          "type": "integer",
++          "minimum": 1500,
++          "maximum": 65535
++        }
++      },
++      "additionalProperties": false
++    },
+     "EBPFLocalOptions": {
+       "type": "object",
+       "properties": {
+@@ -3509,6 +3529,18 @@
+             "socket_assign"
+           ]
+         },
++        "tcx_priority": {
++          "type": "integer",
++          "minimum": 1,
++          "maximum": 65535
++        },
++        "tcx_position": {
++          "type": "string",
++          "enum": [
++            "head",
++            "tail"
++          ]
++        },
+         "cgroup_path": {
+           "type": "string"
+         },
+@@ -3562,6 +3594,19 @@
+             }
+           ]
+         },
++        "bypass_process": {
++          "anyOf": [
++            {
++              "type": "string"
++            },
++            {
++              "type": "array",
++              "items": {
++                "type": "string"
++              }
++            }
++          ]
++        },
+         "include_uid": {
+           "anyOf": [
+             {
+@@ -3740,6 +3785,18 @@
+             "packet_rewrite"
+           ]
+         },
++        "tcx_priority": {
++          "type": "integer",
++          "minimum": 1,
++          "maximum": 65535
++        },
++        "tcx_position": {
++          "type": "string",
++          "enum": [
++            "head",
++            "tail"
++          ]
++        },
+         "dns_mode": {
+           "type": "string",
+           "enum": [
+@@ -6642,6 +6699,9 @@
+         "clash_api": {
+           "$ref": "#/$defs/ClashAPIOptions"
+         },
++        "ebpf": {
++          "$ref": "#/$defs/EBPFExperimentalOptions"
++        },
+         "v2ray_api": {
+           "$ref": "#/$defs/V2RayAPIOptions"
+         },
 diff --git a/experimental/clashapi/connections.go b/experimental/clashapi/connections.go
 index 3da9dc6e..0a379a7d 100644
 --- a/experimental/clashapi/connections.go
@@ -119,10 +218,10 @@ index 3da9dc6e..0a379a7d 100644
  		"upload":      c.Upload.Load(),
  		"download":    c.Download.Load(),
 diff --git a/option/ebpf.go b/option/ebpf.go
-index 94f6cf2e..1277a927 100644
+index 94f6cf2e..bc0c9fbe 100644
 --- a/option/ebpf.go
 +++ b/option/ebpf.go
-@@ -7,6 +7,17 @@ import (
+@@ -7,6 +7,20 @@ import (
  	"github.com/sagernet/sing/common/json/badoption"
  )
  
@@ -135,12 +234,15 @@ index 94f6cf2e..1277a927 100644
 +	// keeps the same frames, so it is not a performance win. The device is
 +	// named after the kind that is actually created (sb-netkit-* / sb-veth-*).
 +	Delivery string `json:"delivery,omitempty" enum:"veth,netkit,netkit-l3,auto"`
++	// MTU overrides the delivery link MTU. The accepted range is 1500-65535;
++	// zero (the default) keeps the value chosen by the delivery kind.
++	MTU EBPFMTU `json:"mtu,omitempty"`
 +}
 +
  type EBPFInboundOptions struct {
  	Network    NetworkList      `json:"network,omitempty"`
  	UDPTimeout UDPTimeoutCompat `json:"udp_timeout,omitempty"`
-@@ -27,9 +38,13 @@ type EBPFInboundOptions struct {
+@@ -27,9 +41,13 @@ type EBPFInboundOptions struct {
  }
  
  type EBPFLocalOptions struct {
@@ -157,7 +259,7 @@ index 94f6cf2e..1277a927 100644
  	CgroupPath           string                            `json:"cgroup_path,omitempty"`
  	NetnsFilter          *bool                             `json:"netns_filter,omitempty"`
  	BypassMark           badoption.Listable[EBPFMarkMatch] `json:"bypass_mark,omitempty"`
-@@ -37,15 +52,21 @@ type EBPFLocalOptions struct {
+@@ -37,15 +55,21 @@ type EBPFLocalOptions struct {
  	BypassPrivateAddress *bool                             `json:"bypass_private_address,omitempty"`
  	BypassRuleSet        badoption.Listable[string]        `json:"bypass_rule_set,omitempty" reference:"rule_set"`
  	BypassExclude        badoption.Listable[netip.Prefix]  `json:"bypass_exclude,omitempty"`
@@ -188,7 +290,7 @@ index 94f6cf2e..1277a927 100644
  }
  
  // EBPFMarkMatch bypasses a local flow when its packet mark matches Mark under Mask.
-@@ -55,21 +76,25 @@ type EBPFMarkMatch struct {
+@@ -55,21 +79,25 @@ type EBPFMarkMatch struct {
  }
  
  type EBPFSharedOptions struct {
@@ -229,6 +331,26 @@ index 94f6cf2e..1277a927 100644
  }
  
  // EffectiveEnablement returns the local and shared paths selected by the
+@@ -82,6 +110,19 @@ func (o EBPFInboundOptions) EffectiveEnablement() (local, shared bool) {
+ 	return true, false
+ }
+ 
++// EBPFMTU is the delivery link MTU override: 1500-65535, zero for automatic.
++type EBPFMTU uint16
++
++func (EBPFMTU) DescribeSchema(schema.Builder) (*schema.Node, error) {
++	minimum := int64(1500)
++	maximum := uint64(65535)
++	return &schema.Node{
++		Type:    "integer",
++		Minimum: &minimum,
++		Maximum: &maximum,
++	}, nil
++}
++
+ type EBPFTCPriority uint16
+ 
+ func (EBPFTCPriority) DescribeSchema(schema.Builder) (*schema.Node, error) {
 diff --git a/option/experimental.go b/option/experimental.go
 index bf144ad4..48a55ebc 100644
 --- a/option/experimental.go
@@ -285,7 +407,7 @@ index 0b6d556e..f399972d 100644
  		diagnostics.TC.DeliveryInterfaceIndex = tc.NetworkInfo.DeliveryInterfaceIndex
  		diagnostics.TC.RoutingMark = tc.NetworkInfo.RoutingMark
 diff --git a/protocol/ebpf/inbound.go b/protocol/ebpf/inbound.go
-index ddb110f1..e3d40aec 100644
+index ddb110f1..217f7d56 100644
 --- a/protocol/ebpf/inbound.go
 +++ b/protocol/ebpf/inbound.go
 @@ -31,6 +31,11 @@ const (
@@ -308,7 +430,7 @@ index ddb110f1..e3d40aec 100644
  	localRoutes                *commonEBPF.LocalRouteSet
  	selfBypass                 *commonEBPF.SelfBypass
  	processTracker             processTrackerOwner
-@@ -172,10 +178,14 @@ type Inbound struct {
+@@ -172,10 +178,15 @@ type Inbound struct {
  	sharedIPv6                bool
  	sharedBypassPrivate       bool
  	localBypassPort           []portRange
@@ -320,16 +442,22 @@ index ddb110f1..e3d40aec 100644
 +	tcxPriority               uint16
 +	tcxPosition               string
 +	delivery                  string
++	deliveryMTU               uint16
  	fakeIPIPv4Prefix          netip.Prefix
  	fakeIPIPv6Prefix          netip.Prefix
  	fakeIPICMPReply           bool
-@@ -316,6 +326,24 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
+@@ -316,6 +327,29 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
  			return nil, E.New("eBPF self-bypass sockets were not prepared")
  		}
  	}
 +	// delivery is process wide (one socket-assignment delivery link serves every
 +	// scope), so it lives in the root experimental section, not in this inbound.
-+	delivery, err := normalizeDelivery(service.FromContext[option.EBPFExperimentalOptions](ctx).Delivery)
++	experimentalOptions := service.FromContext[option.EBPFExperimentalOptions](ctx)
++	delivery, err := normalizeDelivery(experimentalOptions.Delivery)
++	if err != nil {
++		return nil, err
++	}
++	deliveryMTU, err := normalizeDeliveryMTU(uint16(experimentalOptions.MTU))
 +	if err != nil {
 +		return nil, err
 +	}
@@ -348,7 +476,7 @@ index ddb110f1..e3d40aec 100644
  	inbound := &Inbound{
  		Adapter:        inbound.NewAdapter(C.TypeEBPF, tag),
  		ctx:            ctx,
-@@ -342,10 +370,14 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
+@@ -342,10 +376,15 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
  		sharedIPv6:          sharedEnabled && enabledByDefault(options.Shared.IPv6),
  		sharedBypassPrivate: options.Shared.BypassPrivateAddress == nil || *options.Shared.BypassPrivateAddress,
  		localBypassPort:     localBypassPort,
@@ -360,13 +488,23 @@ index ddb110f1..e3d40aec 100644
 +		tcxPriority:         tcxPriority,
 +		tcxPosition:         tcxPosition,
 +		delivery:            delivery,
++		deliveryMTU:         deliveryMTU,
  		sharedIncludeMAC:    sharedIncludeMAC,
  		sharedExcludeMAC:    sharedExcludeMAC,
  		localPolicy: localUIDPolicy{
-@@ -441,3 +473,54 @@ func warnBypassPortConflicts(logger log.ContextLogger, scope, dnsMode string, po
+@@ -441,3 +480,63 @@ func warnBypassPortConflicts(logger log.ContextLogger, scope, dnsMode string, po
  		break
  	}
  }
++
++// normalizeDeliveryMTU validates the optional delivery link MTU override.
++// Zero keeps the value chosen by the delivery kind.
++func normalizeDeliveryMTU(value uint16) (uint16, error) {
++	if value != 0 && value < 1500 {
++		return 0, E.New("experimental.ebpf.mtu must be between 1500 and 65535")
++	}
++	return value, nil
++}
 +
 +// normalizeDelivery validates an explicitly configured delivery kind. The empty
 +// value is kept distinct from "veth" so the default can depend on whether
@@ -506,7 +644,7 @@ index 4e36cf7f..04139a77 100644
  	if i.filterNetns {
  		cookie, err := i.listeners.networkNamespaceCookie()
 diff --git a/protocol/ebpf/lifecycle_start.go b/protocol/ebpf/lifecycle_start.go
-index f29ade29..847ef14b 100644
+index f29ade29..00ec877f 100644
 --- a/protocol/ebpf/lifecycle_start.go
 +++ b/protocol/ebpf/lifecycle_start.go
 @@ -133,6 +133,13 @@ func (i *Inbound) startInbound() error {
@@ -523,17 +661,18 @@ index f29ade29..847ef14b 100644
  	}
  	if backend != nil {
  		if err = backend.Enable(); err != nil {
-@@ -294,6 +301,9 @@ func (i *Inbound) startTCDataPlane(
+@@ -294,6 +301,10 @@ func (i *Inbound) startTCDataPlane(
  ) (*commonEBPF.TCBackend, tcRuntime, error) {
  	backendConfig := commonEBPF.TCConfig{
  		ListenerPort:      i.tcListeners.selectedPort(),
 +		Delivery:          i.delivery,
++		MTU:               i.deliveryMTU,
 +		TCXPriority:       i.tcxPriority,
 +		TCXPosition:       i.tcxPosition,
  		EnableLocal:       localEnabled,
  		EnableShared:      sharedEnabled,
  		EnableIPv4:        true,
-@@ -611,3 +621,25 @@ func (i *Inbound) claimSelfBypass() error {
+@@ -611,3 +622,25 @@ func (i *Inbound) claimSelfBypass() error {
  	}
  	return nil
  }
@@ -560,7 +699,7 @@ index f29ade29..847ef14b 100644
 +	return err
 +}
 diff --git a/protocol/ebpf/tc_connection.go b/protocol/ebpf/tc_connection.go
-index 865b45f6..61256b02 100644
+index 7c802f26..c1190a71 100644
 --- a/protocol/ebpf/tc_connection.go
 +++ b/protocol/ebpf/tc_connection.go
 @@ -8,6 +8,7 @@ import (
@@ -593,7 +732,7 @@ index 865b45f6..61256b02 100644
 +	}
  	onClose = N.AppendClose(onClose, N.OnceClose(func(error) { returnHandle.Release() }))
  	metadata = i.routeMetadata(metadata, M.SocksaddrFromNetIP(source), M.SocksaddrFromNetIP(destination))
- 	metadata.ProcessInfo = i.lookupProcessInfo(assignment.SocketCookie)
+ 	i.applyTCPAssignment(&metadata, &assignment)
 +	if metadata.ProcessInfo != nil && len(metadata.ProcessInfo.ProcessPaths) > 0 {
 +		i.logger.Info("eBPF TCP ", source, " -> ", destination,
 +			" process=", filepath.Base(metadata.ProcessInfo.ProcessPaths[0]),
@@ -601,6 +740,6 @@ index 865b45f6..61256b02 100644
 +	} else {
 +		i.logger.Info("eBPF TCP ", source, " -> ", destination, " process=unknown")
 +	}
- 	if assignment.Path == commonEBPF.TCPathShared && assignment.SourceMACValid != 0 {
- 		metadata.SourceMACAddress = net.HardwareAddr(assignment.SourceMAC[:])
- 	}
+ 	i.router.RouteConnectionEx(ctx, conn, metadata, onClose)
+ }
+ 
