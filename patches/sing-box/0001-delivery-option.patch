@@ -11,10 +11,10 @@ index 52589105..19e0ffc0 100644
  	NetworkNamespace          string                 `json:"network_namespace"`
  	DeliveryInterfaceIndex    int                    `json:"delivery_interface_index"`
 diff --git a/box.go b/box.go
-index 0e6504de..30ae5f23 100644
+index 4bdb74dc..41d0cff3 100644
 --- a/box.go
 +++ b/box.go
-@@ -114,6 +114,12 @@ func New(options Options) (instance *Box, err error) {
+@@ -115,6 +115,12 @@ func New(options Options) (instance *Box, err error) {
  		ctx = context.Background()
  	}
  	ctx = service.ContextWithDefaultRegistry(ctx)
@@ -62,10 +62,10 @@ index b30da567..ea24fb34 100644
  		Mode:                mode,
  		LocalDataPlane:      commonEBPF.KernelProbeDataPlane(commandEBPFStatusLocal),
 diff --git a/docs/schema.json b/docs/schema.json
-index 803ac817..985e327b 100644
+index f69013c4..4f84a25e 100644
 --- a/docs/schema.json
 +++ b/docs/schema.json
-@@ -3488,6 +3488,26 @@
+@@ -3476,6 +3476,26 @@
        "type": "string",
        "pattern": "^[-+]?(((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|µs|μs|ms|s|m|h|d))+|0)$"
      },
@@ -92,7 +92,7 @@ index 803ac817..985e327b 100644
      "EBPFLocalOptions": {
        "type": "object",
        "properties": {
-@@ -3509,6 +3529,18 @@
+@@ -3497,6 +3517,18 @@
              "socket_assign"
            ]
          },
@@ -111,7 +111,7 @@ index 803ac817..985e327b 100644
          "cgroup_path": {
            "type": "string"
          },
-@@ -3562,6 +3594,19 @@
+@@ -3550,6 +3582,19 @@
              }
            ]
          },
@@ -131,7 +131,7 @@ index 803ac817..985e327b 100644
          "include_uid": {
            "anyOf": [
              {
-@@ -3740,6 +3785,18 @@
+@@ -3728,6 +3773,18 @@
              "packet_rewrite"
            ]
          },
@@ -150,7 +150,7 @@ index 803ac817..985e327b 100644
          "dns_mode": {
            "type": "string",
            "enum": [
-@@ -6642,6 +6699,9 @@
+@@ -6770,6 +6827,9 @@
          "clash_api": {
            "$ref": "#/$defs/ClashAPIOptions"
          },
@@ -352,7 +352,7 @@ index 94f6cf2e..bc0c9fbe 100644
  
  func (EBPFTCPriority) DescribeSchema(schema.Builder) (*schema.Node, error) {
 diff --git a/option/experimental.go b/option/experimental.go
-index bf144ad4..48a55ebc 100644
+index 8ae58ef4..d35bbfb7 100644
 --- a/option/experimental.go
 +++ b/option/experimental.go
 @@ -6,10 +6,11 @@ import (
@@ -407,7 +407,7 @@ index 0b6d556e..f399972d 100644
  		diagnostics.TC.DeliveryInterfaceIndex = tc.NetworkInfo.DeliveryInterfaceIndex
  		diagnostics.TC.RoutingMark = tc.NetworkInfo.RoutingMark
 diff --git a/protocol/ebpf/inbound.go b/protocol/ebpf/inbound.go
-index ddb110f1..217f7d56 100644
+index 1513146b..478e8342 100644
 --- a/protocol/ebpf/inbound.go
 +++ b/protocol/ebpf/inbound.go
 @@ -31,6 +31,11 @@ const (
@@ -446,7 +446,7 @@ index ddb110f1..217f7d56 100644
  	fakeIPIPv4Prefix          netip.Prefix
  	fakeIPIPv6Prefix          netip.Prefix
  	fakeIPICMPReply           bool
-@@ -316,6 +327,29 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
+@@ -317,6 +328,29 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
  			return nil, E.New("eBPF self-bypass sockets were not prepared")
  		}
  	}
@@ -476,7 +476,7 @@ index ddb110f1..217f7d56 100644
  	inbound := &Inbound{
  		Adapter:        inbound.NewAdapter(C.TypeEBPF, tag),
  		ctx:            ctx,
-@@ -342,10 +376,15 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
+@@ -343,10 +377,15 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
  		sharedIPv6:          sharedEnabled && enabledByDefault(options.Shared.IPv6),
  		sharedBypassPrivate: options.Shared.BypassPrivateAddress == nil || *options.Shared.BypassPrivateAddress,
  		localBypassPort:     localBypassPort,
@@ -492,7 +492,7 @@ index ddb110f1..217f7d56 100644
  		sharedIncludeMAC:    sharedIncludeMAC,
  		sharedExcludeMAC:    sharedExcludeMAC,
  		localPolicy: localUIDPolicy{
-@@ -441,3 +480,63 @@ func warnBypassPortConflicts(logger log.ContextLogger, scope, dnsMode string, po
+@@ -442,3 +481,63 @@ func warnBypassPortConflicts(logger log.ContextLogger, scope, dnsMode string, po
  		break
  	}
  }
@@ -644,10 +644,10 @@ index 4e36cf7f..04139a77 100644
  	if i.filterNetns {
  		cookie, err := i.listeners.networkNamespaceCookie()
 diff --git a/protocol/ebpf/lifecycle_start.go b/protocol/ebpf/lifecycle_start.go
-index f29ade29..00ec877f 100644
+index ac3aad33..705485b0 100644
 --- a/protocol/ebpf/lifecycle_start.go
 +++ b/protocol/ebpf/lifecycle_start.go
-@@ -133,6 +133,13 @@ func (i *Inbound) startInbound() error {
+@@ -145,6 +145,13 @@ func (i *Inbound) startInbound() error {
  		}
  		i.startCgroupRecoveryScheduler(cgroupBackend)
  		i.startCgroupUDPReleaseReader(cgroupBackend)
@@ -661,7 +661,7 @@ index f29ade29..00ec877f 100644
  	}
  	if backend != nil {
  		if err = backend.Enable(); err != nil {
-@@ -294,6 +301,10 @@ func (i *Inbound) startTCDataPlane(
+@@ -306,6 +313,10 @@ func (i *Inbound) startTCDataPlane(
  ) (*commonEBPF.TCBackend, tcRuntime, error) {
  	backendConfig := commonEBPF.TCConfig{
  		ListenerPort:      i.tcListeners.selectedPort(),
@@ -672,7 +672,7 @@ index f29ade29..00ec877f 100644
  		EnableLocal:       localEnabled,
  		EnableShared:      sharedEnabled,
  		EnableIPv4:        true,
-@@ -611,3 +622,25 @@ func (i *Inbound) claimSelfBypass() error {
+@@ -626,3 +637,25 @@ func (i *Inbound) claimSelfBypass() error {
  	}
  	return nil
  }
@@ -699,7 +699,7 @@ index f29ade29..00ec877f 100644
 +	return err
 +}
 diff --git a/protocol/ebpf/tc_connection.go b/protocol/ebpf/tc_connection.go
-index 7c802f26..c1190a71 100644
+index 57b96abd..e46f1632 100644
 --- a/protocol/ebpf/tc_connection.go
 +++ b/protocol/ebpf/tc_connection.go
 @@ -8,6 +8,7 @@ import (

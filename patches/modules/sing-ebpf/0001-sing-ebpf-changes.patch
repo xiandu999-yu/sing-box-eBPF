@@ -273,7 +273,7 @@ index 5d31142..58195a1 100644
  
  func DefaultCgroupMapCapacity() CgroupMapCapacity {
 diff --git a/internal/core/cgroup_backend.go b/internal/core/cgroup_backend.go
-index 17d492c..68a0497 100644
+index f58f3e2..ed92916 100644
 --- a/internal/core/cgroup_backend.go
 +++ b/internal/core/cgroup_backend.go
 @@ -112,6 +112,8 @@ type cgroupRuntime struct {
@@ -285,7 +285,7 @@ index 17d492c..68a0497 100644
  	access                 sync.RWMutex
  	health                 backendHealth
  	recovery               cgroupRecoveryStore
-@@ -187,14 +189,16 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
+@@ -192,14 +194,16 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
  			return nil, err
  		}
  	}
@@ -310,7 +310,7 @@ index 17d492c..68a0497 100644
  	}
  	udpTimeoutSeconds := uint32(0)
  	if config.EnableUDP {
-@@ -257,12 +261,17 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
+@@ -262,12 +266,17 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
  	socketReleaseSupported := false
  	skStorage := cgroupSocketStorageSupported()
  	coarseTimeSupported := false
@@ -331,7 +331,7 @@ index 17d492c..68a0497 100644
  		}
  	}
  	runtimeState := &cgroupRuntime{
-@@ -311,6 +320,11 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
+@@ -316,6 +325,11 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
  		}
  		return nil, err
  	}
@@ -343,7 +343,7 @@ index 17d492c..68a0497 100644
  	backend := &CgroupBackend{
  		mapCapacity:         mapCapacity,
  		runtime:             runtimeState,
-@@ -337,6 +351,8 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
+@@ -342,6 +356,8 @@ func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
  		selfBypassTGID:      config.selfBypassTGID,
  		bypassIPv4CIDR:      slices.Clone(policy.localInitialBypass.ipv4),
  		bypassIPv6CIDR:      slices.Clone(policy.localInitialBypass.ipv6),
