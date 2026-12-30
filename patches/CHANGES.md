@@ -14,14 +14,14 @@
 
 ---
 
-## 0. 基准：`de2425bb` / 模块 `a7801199`（2026-12-29，版本 `1.15.0-beta.6`）
+## 0. 基准：`2b585d0e` / 模块 `fd2e10a4`（2026-12-30，版本 `1.15.0-beta.6`）
 
 `ci/pins.env` 现在是：
 
 | 固定点 | commit | 内容 |
 | --- | --- | --- |
-| `SING_BOX_COMMIT` | `de2425bb` `ci: test UDP session and sniffing paths with and without eBPF` | 分支再次重定基到上游 testing（merge base `404d5d74`，= beta.6 + 1），eBPF 侧新增 UDP 会话/嗅探重构、TC 交付前按端口静默拒绝、静态旁路规则下放到 ingress/local。上游最新 tag 是 `v1.15.0-beta.7`，但分支没包含它的全部提交，版本按约定取 **`beta.6`**。zip 与该 commit 逐字节一致。补丁 16 文件 / 745 行（含 `experimental.ebpf.mtu`） |
-| `MODULE_COMMIT` | `a7801199` `feat(tc): drop selected destination ports before assignment or rewrite` | 19 文件：`drop selected destination ports before assignment or rewrite`（`native/tc.bpf.c` +44/-?、`shared_network.bpf.c`、policy 编译器）。sing-box 的 `go.mod` 已指同一 tip。模块补丁 26 文件 / 1809 行 |
+| `SING_BOX_COMMIT` | `2b585d0e` `fix(ebpf): reserve shared bypass flow cache capacity for private and static route bypass rules (#33)` | 1 个 commit：`protocol/ebpf/shared_rewrite.go` + 测试，为 private / 静态路由旁路规则预留共享 bypass flow cache 容量（+123/-3）。版本仍 `beta.6`（分支仍缺 `beta.7` 的 17 个提交）。zip 与该 commit 逐字节一致。补丁 16 文件 / 745 行（与上跳相同） |
+| `MODULE_COMMIT` | `fd2e10a4` `fix(policy): sort and deduplicate source MAC lists in CompileActionPolicy (#27)` | 3 个修复 / 7 文件（#25–#27）：TC `PrepareTC` 记录初始 destination bypass CIDR、invalidate backend 时控制图关闭新拦截、`CompileActionPolicy` 排序去重 source MAC。sing-box 的 `go.mod` 还写着前一跳 `a7801199`（API 兼容），这里固定到 tip。模块补丁 26 文件 / 1809 行 |
 
 **7.3 兼容不变**：cilium `862b60f` 含 `64d4fa2`“parse and split 7.3 verifier errors”，
 Linux 7.3 的 `Reason:/Suggestion:` 结构化报告能被正确拆分。
@@ -120,7 +120,7 @@ link: github.com/sagernet/sing-box/service/oomkiller: invalid reference to encod
 `LastRepair` / `DeliveryKind` 和按次统计的 UDP admission 计数（token / peer / recovery）在
 `a7801199` 里都还在，补丁不需要额外接口。
 
-组装结果已实测编译通过：`de2425bb` + 两份补丁 + `go mod replace ./module`，
+组装结果已实测编译通过：`2b585d0e` + 两份补丁 + `go mod replace ./module`，
 `-tags with_ebpf,with_clash_api,with_quic,with_utls,with_gvisor,with_wireguard,badlinkname`，
 `-ldflags "-checklinkname=0 …"`；`sing-box check` 用带 `bypass_process` / `netkit-l3` /
 `socket_assign` 的配置跑通，非法 `delivery` 与非法 `tcx_position` 仍然被拒。

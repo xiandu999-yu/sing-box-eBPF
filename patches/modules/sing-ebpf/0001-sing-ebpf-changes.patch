@@ -365,7 +365,7 @@ index 7c90299..8b4710f 100644
  		"cgroup_host_ipv6":         configuredPolicyMap(mapSpecOverride{name: "sb_cg_host6", mapType: CiliumEBPF.Hash, maxEntries: maxHostAddressPolicyEntries, flags: bpfFlagNoPrealloc}),
  		"cgroup_udp_release_watch": {
 diff --git a/internal/core/cgroup_program.go b/internal/core/cgroup_program.go
-index ee6654f..8297514 100644
+index b480a82..7776a82 100644
 --- a/internal/core/cgroup_program.go
 +++ b/internal/core/cgroup_program.go
 @@ -30,7 +30,9 @@ func (b *CgroupBackend) loadPrograms(listenerPort uint16) error {
@@ -407,7 +407,7 @@ index ee6654f..8297514 100644
  	enableIPv4 := b.redirectIPv4.IsValid()
  	enableIPv6 := b.enableIPv6
  	switch slot {
-@@ -305,6 +319,17 @@ func (b *CgroupBackend) updateCgroupControl(listenerPort uint16) error {
+@@ -314,6 +328,17 @@ func (b *CgroupBackend) updateCgroupControl(listenerPort uint16) error {
  	if b.runtime.udp_release_observer {
  		flags |= cgroupFlagUDPReleaseNotify
  	}
@@ -732,7 +732,7 @@ index 0000000..80d573b
 +	return key, nil
 +}
 diff --git a/internal/core/tc.go b/internal/core/tc.go
-index f93b64c..d39af30 100644
+index a2f7e07..c838f24 100644
 --- a/internal/core/tc.go
 +++ b/internal/core/tc.go
 @@ -121,7 +121,17 @@ type TCConfig struct {
@@ -786,7 +786,7 @@ index f93b64c..d39af30 100644
  		selections:          selections,
  		runtime:             &tcRuntime{maps: maps, mapMetadata: mapMetadataFromOverrides(mapOverrides), programs: loadedPrograms},
  		tcpListenerMap:      config.EnableTCP && !legacyTCP && sockmap,
-@@ -1410,6 +1431,23 @@ func (b *TCBackend) LoadPrivateLookup(ifindex, generation uint32) (*CiliumEBPF.C
+@@ -1414,6 +1435,23 @@ func (b *TCBackend) LoadPrivateLookup(ifindex, generation uint32) (*CiliumEBPF.C
  	return objects, nil
  }
  
