@@ -59,11 +59,11 @@ index 0000000..0ef39f6
 +          path: internal/bpfgen
 +          if-no-files-found: error
 +          retention-days: 7
-diff --git a/api.go b/api.go
-index 309801c..1d855f0 100644
---- a/api.go
-+++ b/api.go
-@@ -302,25 +302,75 @@ type CgroupConfig struct {
+diff --git a/api_cgroup.go b/api_cgroup.go
+index f8a07e6..f9d04f6 100644
+--- a/api_cgroup.go
++++ b/api_cgroup.go
+@@ -31,24 +31,33 @@ type CgroupConfig struct {
  	UDPTimeout   time.Duration
  	Policy       CompiledPolicy
  	SelfBypass   *SelfBypass
@@ -76,6 +76,8 @@ index 309801c..1d855f0 100644
 +	MarkerOnly bool
  }
  
+ // PrepareCgroup prepares a caller-owned cgroup backend. Attach only after
+ // listeners are ready. Close the backend even if attachment fails.
  func PrepareCgroup(config CgroupConfig) (*CgroupBackend, error) {
  	return core.PrepareCgroupWithSelfBypass(core.CgroupConfig{
 -		Path:         config.Path,
@@ -107,6 +109,20 @@ index 309801c..1d855f0 100644
  	}, config.SelfBypass)
  }
  
+diff --git a/api_process_marker.go b/api_process_marker.go
+new file mode 100644
+index 0000000..b76ed82
+--- /dev/null
++++ b/api_process_marker.go
+@@ -0,0 +1,48 @@
++//go:build with_ebpf && (linux || android)
++
++package singebpf
++
++import (
++	core "github.com/CHIZI-0618/sing-ebpf/internal/core"
++)
++
 +// ProcessMarkerConfig configures the slimmed process-bypass markers: a copy of
 +// the cgroup backend reduced to dae's split, where the cgroup layer only
 +// identifies the process and flags the socket, and every packet stays with TC.
@@ -147,11 +163,11 @@ index 309801c..1d855f0 100644
 +func (b *ProcessMarkerBackend) IsClosed() bool {
 +	return b == nil || b.backend == nil || b.backend.IsClosed()
 +}
-+
- type ProcessTrackerConfig struct {
- 	EnableTCP    bool
- 	EnableUDP    bool
-@@ -351,7 +401,16 @@ type TCConfig struct {
+diff --git a/api_tc.go b/api_tc.go
+index 48d0ca3..eb04f3e 100644
+--- a/api_tc.go
++++ b/api_tc.go
+@@ -21,7 +21,15 @@ type TCConfig struct {
  	EnableTCP         bool
  	EnableUDP         bool
  	DeliveryInterface uint32
@@ -162,32 +178,23 @@ index 309801c..1d855f0 100644
 +	TCXPriority uint16
 +	// TCXPosition picks the chain end when TCXPriority is unset: "head" or "tail".
 +	TCXPosition string
-+	// MTU overrides the delivery link MTU (1500..65535); zero keeps the
-+	// per-kind automatic value.
++	// MTU overrides the delivery link MTU (1500..65535); zero means 1500.
 +	MTU    uint16
 +	Policy CompiledPolicy
  	// BypassMarks bypass local egress packets when (skb mark & Mask) == Mark.
  	// This advanced policy has no effect on shared traffic.
  	BypassMarks []MarkMatch
-@@ -382,6 +441,10 @@ func PrepareTC(config TCConfig) (*TCBackend, error) {
+@@ -54,6 +62,10 @@ func PrepareTC(config TCConfig) (*TCBackend, error) {
  		EnableTCP:          config.EnableTCP,
  		EnableUDP:          config.EnableUDP,
  		DeliveryInterface:  config.DeliveryInterface,
 +		Delivery:           config.Delivery,
-+		MTU:                config.MTU,
 +		TCXPriority:        config.TCXPriority,
 +		TCXPosition:        config.TCXPosition,
++		MTU:                config.MTU,
  		Policy:             config.Policy,
  		BypassMarks:        config.BypassMarks,
  		FilterNetns:        config.FilterNetns,
-@@ -715,7 +778,6 @@ func ReclaimCgroup(cgroupPath string) error { return core.ReclaimCgroup(cgroupPa
- // install, are never touched.
- func ReclaimRedirectRoutes() error { return core.ReclaimRedirectRoutes() }
- 
--
- func ClassifyTCLinkFraming(encapsulation string, hardwareType int) TCLinkFraming {
- 	return core.ClassifyTCLinkFraming(encapsulation, hardwareType)
- }
 diff --git a/internal/core/access.go b/internal/core/access.go
 index ffd442d..bf3f584 100644
 --- a/internal/core/access.go
@@ -233,10 +240,10 @@ index ffd442d..bf3f584 100644
  	return h.backend
  }
 diff --git a/internal/core/cgroup_abi.go b/internal/core/cgroup_abi.go
-index 5d31142..58195a1 100644
+index bde91d9..5d74b3b 100644
 --- a/internal/core/cgroup_abi.go
 +++ b/internal/core/cgroup_abi.go
-@@ -57,6 +57,7 @@ const (
+@@ -56,6 +56,7 @@ const (
  	cgroupFlagBypassPort
  	cgroupFlagUDPReleaseNotify
  	cgroupFlagBypassMark
@@ -244,7 +251,7 @@ index 5d31142..58195a1 100644
  )
  
  type MarkMatch struct {
-@@ -69,6 +70,13 @@ type cgroupMarkMatch struct {
+@@ -68,6 +69,13 @@ type cgroupMarkMatch struct {
  	Mask uint32
  }
  
@@ -258,7 +265,7 @@ index 5d31142..58195a1 100644
  type cgroupControl struct {
  	Flags                uint32
  	NetworkGeneration    uint32
-@@ -156,6 +164,13 @@ type CgroupConfig struct {
+@@ -155,6 +163,13 @@ type CgroupConfig struct {
  	SelfBypassMap  *CiliumEBPF.Map
  	selfBypass     *SelfBypass
  	selfBypassTGID uint32
@@ -732,10 +739,10 @@ index 0000000..80d573b
 +	return key, nil
 +}
 diff --git a/internal/core/tc.go b/internal/core/tc.go
-index a2f7e07..c838f24 100644
+index cac0fbe..5ef7f4a 100644
 --- a/internal/core/tc.go
 +++ b/internal/core/tc.go
-@@ -121,7 +121,17 @@ type TCConfig struct {
+@@ -114,7 +114,17 @@ type TCConfig struct {
  	EnableTCP         bool
  	EnableUDP         bool
  	DeliveryInterface uint32
@@ -747,25 +754,29 @@ index a2f7e07..c838f24 100644
 +	TCXPriority uint16
 +	// TCXPosition picks the chain end when TCXPriority is unset: "head" or "tail".
 +	TCXPosition string
-+	// MTU overrides the delivery link MTU (1500..65535). Zero keeps the
-+	// per-kind automatic value.
++	// MTU overrides the delivery link MTU (1500..65535). Zero means the
++	// default of 1500.
 +	MTU    uint16
 +	Policy CompiledPolicy
  	// BypassMarks bypass local egress packets when (skb mark & Mask) == Mark.
  	// This is an advanced opt-in policy and does not affect shared traffic.
  	BypassMarks []MarkMatch
-@@ -212,6 +222,10 @@ type TCBackend struct {
- 	udpListenerEnabled  [2]bool
- 	programsExposed     bool
- 	control             tcControl
+@@ -195,6 +205,10 @@ func (r *tcRuntime) close(externalSelfMap, externalSelfStorage bool) error {
+ type TCBackend struct {
+ 	selections          BackendSelections
+ 	sharedRedirect      BackendSelection
 +	delivery            string
 +	deliveryMTU         uint16
 +	tcxPosition         string
 +	tcxPriority         uint16
- 	controlMapFD        int
- 	bypassPolicy        tcBypassPolicy
- 	bypassPolicyMap     *CiliumEBPF.Map
-@@ -247,6 +261,9 @@ func prepareTC(config TCConfig, forceLegacyTCP bool) (*TCBackend, error) {
+ 	access              sync.RWMutex
+ 	health              backendHealth
+ 	runtime             *tcRuntime
+diff --git a/internal/core/tc_loader.go b/internal/core/tc_loader.go
+index 8a86f31..82307fc 100644
+--- a/internal/core/tc_loader.go
++++ b/internal/core/tc_loader.go
+@@ -18,6 +18,9 @@ func prepareTC(config TCConfig, forceLegacyTCP bool) (*TCBackend, error) {
  	if config.DeliveryInterface&tcDeliveryPeer != 0 {
  		return nil, E.New("invalid TC delivery interface index")
  	}
@@ -775,7 +786,7 @@ index a2f7e07..c838f24 100644
  	if config.ListenerPort == 0 {
  		return nil, E.New("invalid TC eBPF listener port")
  	}
-@@ -413,6 +430,10 @@ func prepareTC(config TCConfig, forceLegacyTCP bool) (*TCBackend, error) {
+@@ -190,6 +193,10 @@ func prepareTC(config TCConfig, forceLegacyTCP bool) (*TCBackend, error) {
  	delete(selections, "shared_redirect")
  	backend := &TCBackend{
  		sharedRedirect:      sharedRedirect,
@@ -785,36 +796,12 @@ index a2f7e07..c838f24 100644
 +		tcxPriority:         config.TCXPriority,
  		selections:          selections,
  		runtime:             &tcRuntime{maps: maps, mapMetadata: mapMetadataFromOverrides(mapOverrides), programs: loadedPrograms},
- 		tcpListenerMap:      config.EnableTCP && !legacyTCP && sockmap,
-@@ -1414,6 +1435,23 @@ func (b *TCBackend) LoadPrivateLookup(ifindex, generation uint32) (*CiliumEBPF.C
- 	return objects, nil
- }
- 
-+// DeliveryKind reports the delivery link kind requested by the caller.
-+func (b *TCBackend) DeliveryKind() string {
-+	if b == nil {
-+		return ""
-+	}
-+	return b.delivery
-+}
-+
-+// DeliveryMTU reports the configured delivery link MTU override, zero when
-+// the delivery kind chooses the MTU.
-+func (b *TCBackend) DeliveryMTU() uint16 {
-+	if b == nil {
-+		return 0
-+	}
-+	return b.deliveryMTU
-+}
-+
- func (b *TCBackend) DeliveryIngressProgram(skLookup bool) *CiliumEBPF.Program {
- 	if skLookup {
- 		return b.program(tcProgramDeliveryIngressSKLookup)
+ 		tcpListenerMap:      config.EnableTCP && !selected.LegacyTCP && selected.Sockmap,
 diff --git a/internal/core/tc_return.go b/internal/core/tc_return.go
-index 0aa5e19..a705bc7 100644
+index ca066cc..474be33 100644
 --- a/internal/core/tc_return.go
 +++ b/internal/core/tc_return.go
-@@ -116,7 +116,9 @@ func (b *TCBackend) AcquireReturnRoute(protocol uint8, source, destination netip
+@@ -126,7 +126,9 @@ func (b *TCBackend) acquireReturnRouteLocked(key tcAssignKey) (TCReturnHandle, e
  		return TCReturnHandle{}, unix.ENOENT
  	}
  	if value.NetworkGeneration&tcReturnRetiring != 0 {
@@ -1006,7 +993,7 @@ index a90fe8a..4a41a3e 100644
 +
  char _license[] SEC("license") = "GPL";
 diff --git a/runtime/api.go b/runtime/api.go
-index e1293ee..61496e0 100644
+index 6a986eb..70169ec 100644
 --- a/runtime/api.go
 +++ b/runtime/api.go
 @@ -43,6 +43,8 @@ type TCRuntime interface {
@@ -1029,16 +1016,16 @@ index e1293ee..61496e0 100644
  	mode := ""
  	for _, attachment := range d.attachments {
  		if attachment.attachmentType == "" {
-@@ -226,6 +232,7 @@ func (d *tcDataPlane) TCDiagnostics() core.TCDiagnostics {
- 		RetiredAttachmentCount:    len(d.retiredAttachments),
- 		RetiredDeliveryCount:      len(d.retiredDeliveries),
- 		Priority:                  d.priority,
-+		DeliveryKind:              deliveryKind,
- 		RequiresRebuild:           requiresRebuild,
- 	}
+@@ -218,6 +224,7 @@ func (d *tcDataPlane) TCDiagnostics() core.TCDiagnostics {
+ 	snapshot.RetiredAttachmentCount = len(d.retiredAttachments)
+ 	snapshot.RetiredDeliveryCount = len(d.retiredDeliveries)
+ 	snapshot.Priority = d.priority
++	snapshot.DeliveryKind = deliveryKind
+ 	return snapshot
  }
-@@ -238,6 +245,14 @@ func (d *tcDataPlane) HealthCheck(localInterface string, sharedInterfaces []stri
- 	return d.healthCheck(localInterface, sharedInterfaces, hostAddresses)
+ 
+@@ -233,6 +240,14 @@ func (d *tcDataPlane) RepairInfrastructure() (bool, error) {
+ 	return d.repairInfrastructure()
  }
  
 +// LastRepair reports which half of the previous RepairInfrastructure pass
@@ -1049,8 +1036,8 @@ index e1293ee..61496e0 100644
 +	return d.lastRoutingChanged, d.lastDeliveryChanged
 +}
 +
- func (d *tcDataPlane) RepairInfrastructure() (bool, error) {
- 	return d.repairInfrastructure()
+ func (d *tcDataPlane) AttachmentStateChanged(localInterface string, sharedInterfaces []string) (bool, error) {
+ 	return d.attachmentStateChanged(localInterface, sharedInterfaces)
  }
 diff --git a/runtime/core_access.go b/runtime/core_access.go
 index b469b01..4bbc333 100644
@@ -1063,87 +1050,11 @@ index b469b01..4bbc333 100644
 +
 +// coreAttachTCXPositioned is the positioned variant used by head/tail.
 +var coreAttachTCXPositioned = core.AttachTCXPositioned
-diff --git a/runtime/tc_dataplane.go b/runtime/tc_dataplane.go
-index b1a2c5b..f2a9f61 100644
---- a/runtime/tc_dataplane.go
-+++ b/runtime/tc_dataplane.go
-@@ -125,6 +125,7 @@ type tcDeliveryLink struct {
- 	replyMTU           int
- 	redirectName       string
- 	deliveryName       string
-+	deliveryKind       string
- 	redirect           netlink.Link
- 	delivery           netlink.Link
- 	filter             *netlink.BpfFilter
-@@ -139,6 +140,8 @@ type tcDataPlane struct {
- 	replyMTU              int
- 	access                sync.Mutex
- 	backend               *commonEBPF.TCBackend
-+	deliveryKind          string
-+	deliveryMTU           int
- 	routing               *tcPolicyRouting
- 	delivery              *tcDeliveryLink
- 	attachments           []*tcInterfaceAttachment
-@@ -153,7 +156,11 @@ type tcDataPlane struct {
- 	// hooks is nil in production. Tests set it to reconcile against synthetic
- 	// interfaces, which is the only way to reach the ordering between releasing
- 	// an attachment and taking the interface lock of the one that replaced it.
--	hooks *tcDataPlaneHooks
-+	// Probe fields: which half of RepairInfrastructure actually reported a
-+	// change. Diagnostics-only; they are not part of the data path.
-+	lastRoutingChanged  bool
-+	lastDeliveryChanged bool
-+	hooks               *tcDataPlaneHooks
- }
- 
- func (d *tcDataPlane) retainRetiredAttachment(attachment *tcInterfaceAttachment) {
-@@ -226,6 +233,10 @@ func startTCDataPlane(
- 	namespace *TCNamespace,
- ) (*tcDataPlane, error) {
- 	dataPlane := &tcDataPlane{backend: backend, sharedSourceMACPolicy: sharedSourceMACPolicy, priority: priority}
-+	if backend != nil {
-+		dataPlane.deliveryKind = backend.DeliveryKind()
-+		dataPlane.deliveryMTU = int(backend.DeliveryMTU())
-+	}
- 	dataPlane.namespace = namespace
- 	dataPlane.enableIPv6 = enableIPv6
- 	cleanup := func(startErr error) (*tcDataPlane, error) {
-@@ -557,6 +568,34 @@ func (a *tcInterfaceAttachment) attachSlotFilter(
- 	return attachFilter(link, identity.parent, programFD, identity.name, identity.handle, priority)
- }
- 
-+// tcxAttach attaches through TCX, honoring an explicit chain position when
-+// tcx_priority is unset.
-+func tcxAttach(interfaceIndex int, attachType CiliumEBPF.AttachType, program *CiliumEBPF.Program, backend *commonEBPF.TCBackend, fallback uint16) (link.Link, error) {
-+	priority := tcxPriorityOf(backend, fallback)
-+	if backend != nil && backend.TCXPriority() == 0 {
-+		switch backend.TCXPosition() {
-+		case "head", "tail":
-+			return coreAttachTCXPositioned(interfaceIndex, attachType, program, priority, backend.TCXPosition())
-+		}
-+	}
-+	return coreAttachTCXOrdered(interfaceIndex, attachType, program, priority)
-+}
-+
-+func tcxPriorityOf(backend *commonEBPF.TCBackend, fallback uint16) uint16 {
-+	if backend != nil {
-+		if value := backend.TCXPriority(); value != 0 {
-+			return value
-+		}
-+		switch backend.TCXPosition() {
-+		case "tail":
-+			return ^uint16(0)
-+		case "head":
-+			return DefaultTCPriority
-+		}
-+	}
-+	return fallback
-+}
-+
- func tcxUnsupportedError(err error) bool {
- 	return err != nil && (errors.Is(err, CiliumEBPF.ErrNotSupported) ||
- 		errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.ENOSYS) ||
-@@ -589,7 +628,7 @@ func attachTCXInterface(linkDevice netlink.Link, backend *commonEBPF.TCBackend,
+diff --git a/runtime/tc_attach.go b/runtime/tc_attach.go
+index 93d68f1..35c92db 100644
+--- a/runtime/tc_attach.go
++++ b/runtime/tc_attach.go
+@@ -172,7 +172,7 @@ func attachTCXInterface(linkDevice netlink.Link, backend *commonEBPF.TCBackend,
  			continue
  		}
  		mainLink, icmpLink, err := attachTCXProgramPair(
@@ -1152,7 +1063,7 @@ index b1a2c5b..f2a9f61 100644
  		)
  		if err != nil {
  			return closeLinks(err)
-@@ -607,12 +646,13 @@ func attachTCXProgramPair(
+@@ -190,12 +190,13 @@ func attachTCXProgramPair(
  	icmpProgram *CiliumEBPF.Program,
  	icmpEnabled bool,
  	role string,
@@ -1167,7 +1078,7 @@ index b1a2c5b..f2a9f61 100644
  	if err != nil {
  		return nil, nil, err
  	}
-@@ -622,7 +662,7 @@ func attachTCXProgramPair(
+@@ -205,7 +206,7 @@ func attachTCXProgramPair(
  	if icmpProgram == nil {
  		return nil, nil, E.Errors(E.New("icmp_echo_reply ", role, " reply program is unavailable"), mainLink.Close())
  	}
@@ -1176,7 +1087,11 @@ index b1a2c5b..f2a9f61 100644
  	if err != nil {
  		return nil, nil, E.Errors(err, mainLink.Close())
  	}
-@@ -814,7 +854,7 @@ func updateTCXInterfaceAttachment(
+diff --git a/runtime/tc_attachment_update.go b/runtime/tc_attachment_update.go
+index 4b5da4c..066c7d7 100644
+--- a/runtime/tc_attachment_update.go
++++ b/runtime/tc_attachment_update.go
+@@ -194,7 +194,7 @@ func updateTCXInterfaceAttachment(
  		added := false
  		if attached == nil {
  			var err error
@@ -1185,7 +1100,7 @@ index b1a2c5b..f2a9f61 100644
  			if err != nil {
  				return err
  			}
-@@ -847,7 +887,7 @@ func updateTCXInterfaceAttachment(
+@@ -227,7 +227,7 @@ func updateTCXInterfaceAttachment(
  				}
  				return startErr
  			}
@@ -1194,6 +1109,51 @@ index b1a2c5b..f2a9f61 100644
  			if err != nil {
  				if added {
  					return E.Errors(err, closeTCXRoleLink(attachment, local))
+diff --git a/runtime/tc_dataplane.go b/runtime/tc_dataplane.go
+index 154cae4..7621f36 100644
+--- a/runtime/tc_dataplane.go
++++ b/runtime/tc_dataplane.go
+@@ -122,6 +122,7 @@ type tcDeliveryLink struct {
+ 	replyMTU           int
+ 	redirectName       string
+ 	deliveryName       string
++	deliveryKind       string
+ 	redirect           netlink.Link
+ 	delivery           netlink.Link
+ 	filter             *netlink.BpfFilter
+@@ -136,6 +137,8 @@ type tcDataPlane struct {
+ 	replyMTU              int
+ 	access                sync.Mutex
+ 	backend               *commonEBPF.TCBackend
++	deliveryKind          string
++	deliveryMTU           int
+ 	routing               *tcPolicyRouting
+ 	delivery              *tcDeliveryLink
+ 	attachments           []*tcInterfaceAttachment
+@@ -150,7 +153,11 @@ type tcDataPlane struct {
+ 	// hooks is nil in production. Tests set it to reconcile against synthetic
+ 	// interfaces, which is the only way to reach the ordering between releasing
+ 	// an attachment and taking the interface lock of the one that replaced it.
+-	hooks *tcDataPlaneHooks
++	// Probe fields: which half of RepairInfrastructure actually reported a
++	// change. Diagnostics-only; they are not part of the data path.
++	lastRoutingChanged  bool
++	lastDeliveryChanged bool
++	hooks               *tcDataPlaneHooks
+ }
+ 
+ func (d *tcDataPlane) retainRetiredAttachment(attachment *tcInterfaceAttachment) {
+@@ -223,6 +230,10 @@ func startTCDataPlane(
+ 	namespace *TCNamespace,
+ ) (*tcDataPlane, error) {
+ 	dataPlane := &tcDataPlane{backend: backend, sharedSourceMACPolicy: sharedSourceMACPolicy, priority: priority}
++	if backend != nil {
++		dataPlane.deliveryKind = backend.DeliveryKind()
++		dataPlane.deliveryMTU = int(backend.DeliveryMTU())
++	}
+ 	dataPlane.namespace = namespace
+ 	dataPlane.enableIPv6 = enableIPv6
+ 	cleanup := func(startErr error) (*tcDataPlane, error) {
 diff --git a/runtime/tc_dataplane_test.go b/runtime/tc_dataplane_test.go
 index c21b1b1..e7630ba 100644
 --- a/runtime/tc_dataplane_test.go
@@ -1796,10 +1756,10 @@ index 0000000..f61b196
 +	return nil
 +}
 diff --git a/runtime/tc_reconcile.go b/runtime/tc_reconcile.go
-index cf2b554..48a5329 100644
+index 8833d66..0b6e46b 100644
 --- a/runtime/tc_reconcile.go
 +++ b/runtime/tc_reconcile.go
-@@ -569,6 +569,7 @@ func (d *tcDataPlane) repairInfrastructure() (bool, error) {
+@@ -572,6 +572,7 @@ func (d *tcDataPlane) repairInfrastructure() (bool, error) {
  		d.replyMTU, d.delivery.replyMTU = mtu, mtu
  	}
  	deliveryChanged, replaceDelivery, err := d.delivery.repair(d.backend, d.priority)
@@ -1807,3 +1767,46 @@ index cf2b554..48a5329 100644
  	if err != nil {
  		return routingChanged || deliveryChanged, E.Errors(routingErr, err)
  	}
+diff --git a/runtime/tcx_position.go b/runtime/tcx_position.go
+new file mode 100644
+index 0000000..5f40d53
+--- /dev/null
++++ b/runtime/tcx_position.go
+@@ -0,0 +1,37 @@
++//go:build with_ebpf && (linux || android)
++
++package runtime
++
++import (
++	commonEBPF "github.com/CHIZI-0618/sing-ebpf"
++	CiliumEBPF "github.com/cilium/ebpf"
++	"github.com/cilium/ebpf/link"
++)
++
++// tcxAttach attaches through TCX, honoring an explicit chain position when
++// tcx_priority is unset.
++func tcxAttach(interfaceIndex int, attachType CiliumEBPF.AttachType, program *CiliumEBPF.Program, backend *commonEBPF.TCBackend, fallback uint16) (link.Link, error) {
++	priority := tcxPriorityOf(backend, fallback)
++	if backend != nil && backend.TCXPriority() == 0 {
++		switch backend.TCXPosition() {
++		case "head", "tail":
++			return coreAttachTCXPositioned(interfaceIndex, attachType, program, priority, backend.TCXPosition())
++		}
++	}
++	return coreAttachTCXOrdered(interfaceIndex, attachType, program, priority)
++}
++
++func tcxPriorityOf(backend *commonEBPF.TCBackend, fallback uint16) uint16 {
++	if backend != nil {
++		if value := backend.TCXPriority(); value != 0 {
++			return value
++		}
++		switch backend.TCXPosition() {
++		case "tail":
++			return ^uint16(0)
++		case "head":
++			return DefaultTCPriority
++		}
++	}
++	return fallback
++}

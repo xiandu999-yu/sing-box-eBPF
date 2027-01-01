@@ -17,13 +17,13 @@ PKG_NAME:=sing-box
 # apk 的版本语法只认 `1.2.3_alpha1`、`1.2.3-r1`；`1.15.0-alpha.13` 会被
 # `apk mkpkg` 拒绝（info field 'version' has invalid value）。
 # 所以包版本用下划线形式，上游版本号单独放 UPSTREAM_VERSION 给 -X constant.Version。
-PKG_VERSION:=1.15.0_beta6
-UPSTREAM_VERSION:=1.15.0-beta.6
-PKG_RELEASE:=3
+PKG_VERSION:=1.15.0_beta8
+UPSTREAM_VERSION:=1.15.0-beta.8
+PKG_RELEASE:=1
 
-PKG_SOURCE:=sing-box-src-1.15.0-beta.6-82f8a0352f41.tar.gz
+PKG_SOURCE:=sing-box-src-1.15.0-beta.8-PLACEHOLDER.tar.gz
 PKG_SOURCE_URL:=https://github.com/xiandu999-yu/sing-box-eBPF/releases/download/sing-box-src/
-PKG_HASH:=82f8a0352f41831d7c1f46bbf93f6203465339315d1092bf558c1b6a17810cc3
+PKG_HASH:=PLACEHOLDER
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE

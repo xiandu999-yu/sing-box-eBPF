@@ -1,8 +1,8 @@
 diff --git a/adapter/ebpf.go b/adapter/ebpf.go
-index 52589105..19e0ffc0 100644
+index 20d6ddc6..c9386813 100644
 --- a/adapter/ebpf.go
 +++ b/adapter/ebpf.go
-@@ -180,6 +180,7 @@ type EBPFTCStatus struct {
+@@ -178,6 +178,7 @@ type EBPFTCStatus struct {
  	UDPListenerLookupMode     string                 `json:"udp_listener_lookup_mode"`
  	UDPListenerLookupFallback string                 `json:"udp_listener_lookup_fallback,omitempty"`
  	AttachmentMode            string                 `json:"attachment_mode"`
@@ -11,10 +11,10 @@ index 52589105..19e0ffc0 100644
  	NetworkNamespace          string                 `json:"network_namespace"`
  	DeliveryInterfaceIndex    int                    `json:"delivery_interface_index"`
 diff --git a/box.go b/box.go
-index 4bdb74dc..41d0cff3 100644
+index 92849ff4..ef2db657 100644
 --- a/box.go
 +++ b/box.go
-@@ -115,6 +115,12 @@ func New(options Options) (instance *Box, err error) {
+@@ -114,6 +114,12 @@ func New(options Options) (instance *Box, err error) {
  		ctx = context.Background()
  	}
  	ctx = service.ContextWithDefaultRegistry(ctx)
@@ -62,10 +62,10 @@ index b30da567..ea24fb34 100644
  		Mode:                mode,
  		LocalDataPlane:      commonEBPF.KernelProbeDataPlane(commandEBPFStatusLocal),
 diff --git a/docs/schema.json b/docs/schema.json
-index f69013c4..4f84a25e 100644
+index adfd05b2..2fc1b8cc 100644
 --- a/docs/schema.json
 +++ b/docs/schema.json
-@@ -3476,6 +3476,26 @@
+@@ -3503,6 +3503,26 @@
        "type": "string",
        "pattern": "^[-+]?(((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|µs|μs|ms|s|m|h|d))+|0)$"
      },
@@ -92,7 +92,7 @@ index f69013c4..4f84a25e 100644
      "EBPFLocalOptions": {
        "type": "object",
        "properties": {
-@@ -3497,6 +3517,18 @@
+@@ -3524,6 +3544,18 @@
              "socket_assign"
            ]
          },
@@ -111,7 +111,7 @@ index f69013c4..4f84a25e 100644
          "cgroup_path": {
            "type": "string"
          },
-@@ -3550,6 +3582,19 @@
+@@ -3577,6 +3609,19 @@
              }
            ]
          },
@@ -131,7 +131,7 @@ index f69013c4..4f84a25e 100644
          "include_uid": {
            "anyOf": [
              {
-@@ -3728,6 +3773,18 @@
+@@ -3755,6 +3800,18 @@
              "packet_rewrite"
            ]
          },
@@ -150,7 +150,7 @@ index f69013c4..4f84a25e 100644
          "dns_mode": {
            "type": "string",
            "enum": [
-@@ -6770,6 +6827,9 @@
+@@ -6999,6 +7056,9 @@
          "clash_api": {
            "$ref": "#/$defs/ClashAPIOptions"
          },
@@ -372,7 +372,7 @@ index 8ae58ef4..d35bbfb7 100644
  
  type CacheFileOptions struct {
 diff --git a/protocol/ebpf/diagnostics_render.go b/protocol/ebpf/diagnostics_render.go
-index 66670847..f6b871d1 100644
+index cc28cd76..e9117099 100644
 --- a/protocol/ebpf/diagnostics_render.go
 +++ b/protocol/ebpf/diagnostics_render.go
 @@ -204,6 +204,9 @@ func (i *Inbound) logStartupSummaryLocked() {
@@ -394,11 +394,11 @@ index 66670847..f6b871d1 100644
 +		"bypass_process":     i.localBypassProcess,
  	}))
  }
-diff --git a/protocol/ebpf/diagnostics_snapshot.go b/protocol/ebpf/diagnostics_snapshot.go
-index 0b6d556e..f399972d 100644
---- a/protocol/ebpf/diagnostics_snapshot.go
-+++ b/protocol/ebpf/diagnostics_snapshot.go
-@@ -130,6 +130,7 @@ func (i *Inbound) diagnosticsLocked() EBPFDiagnostics {
+diff --git a/protocol/ebpf/diagnostics_sources.go b/protocol/ebpf/diagnostics_sources.go
+index efce3d24..012d5749 100644
+--- a/protocol/ebpf/diagnostics_sources.go
++++ b/protocol/ebpf/diagnostics_sources.go
+@@ -69,6 +69,7 @@ func (i *Inbound) sampleAttachments(diagnostics *EBPFDiagnostics, runtime inboun
  		diagnostics.TC.UDPListenerLookupFallback = tc.UDPListenerLookupFallback
  		diagnostics.TC.AttachmentMode = tc.AttachmentMode
  		diagnostics.TC.DeliveryInterface = tc.NetworkInfo.DeliveryInterface
@@ -407,10 +407,10 @@ index 0b6d556e..f399972d 100644
  		diagnostics.TC.DeliveryInterfaceIndex = tc.NetworkInfo.DeliveryInterfaceIndex
  		diagnostics.TC.RoutingMark = tc.NetworkInfo.RoutingMark
 diff --git a/protocol/ebpf/inbound.go b/protocol/ebpf/inbound.go
-index 1513146b..478e8342 100644
+index 09361ebc..74e9b0e4 100644
 --- a/protocol/ebpf/inbound.go
 +++ b/protocol/ebpf/inbound.go
-@@ -31,6 +31,11 @@ const (
+@@ -32,6 +32,11 @@ const (
  	dnsModeRespectPolicy         = "respect_policy"
  	dnsModeOff                   = "off"
  	defaultTCPriority            = 1
@@ -422,15 +422,15 @@ index 1513146b..478e8342 100644
  )
  
  var (
-@@ -61,6 +66,7 @@ func RegisterInbound(registry *inbound.Registry) {
- 
- type inboundResources struct {
- 	cgroupBackend              *commonEBPF.CgroupBackend
-+	processMarkers             *commonEBPF.ProcessMarkerBackend
- 	localRoutes                *commonEBPF.LocalRouteSet
- 	selfBypass                 *commonEBPF.SelfBypass
- 	processTracker             processTrackerOwner
-@@ -172,10 +178,15 @@ type Inbound struct {
+@@ -69,6 +74,7 @@ type inboundResources struct {
+ 	cgroupOwner
+ 	tcOwner
+ 	sharedOwner
++	processMarkers         *commonEBPF.ProcessMarkerBackend
+ 	localRoutes            *commonEBPF.LocalRouteSet
+ 	selfBypass             *commonEBPF.SelfBypass
+ 	processTracker         processTrackerOwner
+@@ -150,10 +156,15 @@ type Inbound struct {
  	sharedIPv6                bool
  	sharedBypassPrivate       bool
  	localBypassPort           []portRange
@@ -446,7 +446,7 @@ index 1513146b..478e8342 100644
  	fakeIPIPv4Prefix          netip.Prefix
  	fakeIPIPv6Prefix          netip.Prefix
  	fakeIPICMPReply           bool
-@@ -317,6 +328,29 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
+@@ -290,6 +301,29 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
  			return nil, E.New("eBPF self-bypass sockets were not prepared")
  		}
  	}
@@ -476,7 +476,7 @@ index 1513146b..478e8342 100644
  	inbound := &Inbound{
  		Adapter:        inbound.NewAdapter(C.TypeEBPF, tag),
  		ctx:            ctx,
-@@ -343,10 +377,15 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
+@@ -315,10 +349,15 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
  		sharedIPv6:          sharedEnabled && enabledByDefault(options.Shared.IPv6),
  		sharedBypassPrivate: options.Shared.BypassPrivateAddress == nil || *options.Shared.BypassPrivateAddress,
  		localBypassPort:     localBypassPort,
@@ -492,7 +492,7 @@ index 1513146b..478e8342 100644
  		sharedIncludeMAC:    sharedIncludeMAC,
  		sharedExcludeMAC:    sharedExcludeMAC,
  		localPolicy: localUIDPolicy{
-@@ -442,3 +481,63 @@ func warnBypassPortConflicts(logger log.ContextLogger, scope, dnsMode string, po
+@@ -413,3 +452,63 @@ func warnBypassPortConflicts(logger log.ContextLogger, scope, dnsMode string, po
  		break
  	}
  }
@@ -557,7 +557,7 @@ index 1513146b..478e8342 100644
 +	return priority, position, nil
 +}
 diff --git a/protocol/ebpf/inbound_connection.go b/protocol/ebpf/inbound_connection.go
-index 998404a1..6fae62b8 100644
+index 18aa7e58..36ae781c 100644
 --- a/protocol/ebpf/inbound_connection.go
 +++ b/protocol/ebpf/inbound_connection.go
 @@ -8,6 +8,7 @@ import (
@@ -568,7 +568,7 @@ index 998404a1..6fae62b8 100644
  	"strings"
  	"syscall"
  
-@@ -82,6 +83,13 @@ func (i *Inbound) NewConnection(
+@@ -50,6 +51,13 @@ func (i *Inbound) NewConnection(
  		}
  		metadata = i.routeMetadata(metadata, M.SocksaddrFromNet(conn.RemoteAddr()), M.SocksaddrFromNetIP(original.Destination))
  		metadata.ProcessInfo = i.lookupProcessInfo(original.SocketCookie)
@@ -613,24 +613,24 @@ index 00f29f58..ce63d625 100644
  
  func (i *Inbound) monitoredDefaultInterfaceName() string {
 diff --git a/protocol/ebpf/lifecycle_close.go b/protocol/ebpf/lifecycle_close.go
-index 91b73c3c..cf36e63e 100644
+index 22d1c5c3..2d92ee17 100644
 --- a/protocol/ebpf/lifecycle_close.go
 +++ b/protocol/ebpf/lifecycle_close.go
-@@ -70,6 +70,9 @@ func (i *Inbound) closeResources() error {
+@@ -64,6 +64,9 @@ func (i *Inbound) closeResources() error {
  			selfBypassErr = E.New("eBPF self-bypass remained open after close")
  		}
  	}
 +	if err := i.closeProcessMarkers(); err != nil {
 +		return err
 +	}
- 	processTrackerErr := error(nil)
- 	if i.processTracker != nil {
- 		tracker := i.processTracker
+ 	processTrackerErr := i.stopProcessTracker()
+ 	processTrackerRollbackErr := error(nil)
+ 	if i.processTrackerRollback != nil {
 diff --git a/protocol/ebpf/lifecycle_resources.go b/protocol/ebpf/lifecycle_resources.go
-index 4e36cf7f..04139a77 100644
+index 4c1a4ef2..60794797 100644
 --- a/protocol/ebpf/lifecycle_resources.go
 +++ b/protocol/ebpf/lifecycle_resources.go
-@@ -30,7 +30,11 @@ func (i *Inbound) prepareCgroupBackend() error {
+@@ -92,7 +92,11 @@ func (i *Inbound) prepareCgroupBackend() error {
  		UDPTimeout:   i.udpTimeout,
  		Policy:       i.compiledPolicy,
  		BypassMarks:  i.bypassMarks,
@@ -644,10 +644,10 @@ index 4e36cf7f..04139a77 100644
  	if i.filterNetns {
  		cookie, err := i.listeners.networkNamespaceCookie()
 diff --git a/protocol/ebpf/lifecycle_start.go b/protocol/ebpf/lifecycle_start.go
-index ac3aad33..705485b0 100644
+index c6c4679c..1ce574c2 100644
 --- a/protocol/ebpf/lifecycle_start.go
 +++ b/protocol/ebpf/lifecycle_start.go
-@@ -145,6 +145,13 @@ func (i *Inbound) startInbound() error {
+@@ -147,6 +147,13 @@ func (i *Inbound) startInbound() error {
  		}
  		i.startCgroupRecoveryScheduler(cgroupBackend)
  		i.startCgroupUDPReleaseReader(cgroupBackend)
@@ -661,7 +661,7 @@ index ac3aad33..705485b0 100644
  	}
  	if backend != nil {
  		if err = backend.Enable(); err != nil {
-@@ -306,6 +313,10 @@ func (i *Inbound) startTCDataPlane(
+@@ -214,6 +221,10 @@ func (i *Inbound) startTCDataPlane(
  ) (*commonEBPF.TCBackend, tcRuntime, error) {
  	backendConfig := commonEBPF.TCConfig{
  		ListenerPort:      i.tcListeners.selectedPort(),
@@ -672,7 +672,7 @@ index ac3aad33..705485b0 100644
  		EnableLocal:       localEnabled,
  		EnableShared:      sharedEnabled,
  		EnableIPv4:        true,
-@@ -626,3 +637,25 @@ func (i *Inbound) claimSelfBypass() error {
+@@ -482,3 +493,25 @@ func (i *Inbound) claimSelfBypass() error {
  	}
  	return nil
  }
@@ -699,7 +699,7 @@ index ac3aad33..705485b0 100644
 +	return err
 +}
 diff --git a/protocol/ebpf/tc_connection.go b/protocol/ebpf/tc_connection.go
-index 57b96abd..e46f1632 100644
+index 7731be62..2431568f 100644
 --- a/protocol/ebpf/tc_connection.go
 +++ b/protocol/ebpf/tc_connection.go
 @@ -8,6 +8,7 @@ import (
@@ -709,27 +709,8 @@ index 57b96abd..e46f1632 100644
 +	"path/filepath"
  	"syscall"
  
- 	commonEBPF "github.com/CHIZI-0618/sing-ebpf"
-@@ -35,7 +36,7 @@ func (i *Inbound) newTCConnection(
- ) {
- 	source := M.SocksaddrFromNet(conn.RemoteAddr()).AddrPort()
- 	destination := M.SocksaddrFromNet(conn.LocalAddr()).AddrPort()
--	assignment, err := backend.LookupAssignment(commonEBPF.ProtocolTCP, source, destination, 0, true)
-+	assignment, err := backend.LookupAssignment(commonEBPF.ProtocolTCP, source, destination, 0, false)
- 	i.requestTCAssignmentMaintenance()
- 	if err != nil {
- 		i.counters.recordAssignmentLookupFailure(err)
-@@ -49,9 +50,23 @@ func (i *Inbound) newTCConnection(
- 		_ = conn.Close()
- 		return
- 	}
-+	// Retirement is fenced against the assignment entry: dropping the assignment
-+	// first marks the return route retiring, and AcquireReturnRoute then refuses
-+	// the handle. Take the return route, then retire the assignment; a failure
-+	// here is harmless because the assignment sweeper reclaims it.
-+	if _, err = backend.RemoveAssignmentIfMatch(commonEBPF.ProtocolTCP, source, destination, 0, assignment); err != nil {
-+		i.tcpWarnings.errorContext(i.logger, ctx, "retire TC eBPF TCP assignment: ", err)
-+	}
+ 	"github.com/sagernet/sing-box/adapter"
+@@ -48,6 +49,13 @@ func (i *Inbound) newTCConnection(
  	onClose = N.AppendClose(onClose, N.OnceClose(func(error) { returnHandle.Release() }))
  	metadata = i.routeMetadata(metadata, M.SocksaddrFromNetIP(source), M.SocksaddrFromNetIP(destination))
  	i.applyTCPAssignment(&metadata, &assignment)

@@ -14,14 +14,14 @@
 
 ---
 
-## 0. 基准：`2b585d0e` / 模块 `fd2e10a4`（2026-12-30，版本 `1.15.0-beta.6`）
+## 0. 基准：`1674e9f1` / 模块 `a2be5316`（2027-01-01，版本 `1.15.0-beta.8`）
 
 `ci/pins.env` 现在是：
 
 | 固定点 | commit | 内容 |
 | --- | --- | --- |
-| `SING_BOX_COMMIT` | `2b585d0e` `fix(ebpf): reserve shared bypass flow cache capacity for private and static route bypass rules (#33)` | 1 个 commit：`protocol/ebpf/shared_rewrite.go` + 测试，为 private / 静态路由旁路规则预留共享 bypass flow cache 容量（+123/-3）。版本仍 `beta.6`（分支仍缺 `beta.7` 的 17 个提交）。zip 与该 commit 逐字节一致。补丁 16 文件 / 745 行（与上跳相同） |
-| `MODULE_COMMIT` | `fd2e10a4` `fix(policy): sort and deduplicate source MAC lists in CompileActionPolicy (#27)` | 3 个修复 / 7 文件（#25–#27）：TC `PrepareTC` 记录初始 destination bypass CIDR、invalidate backend 时控制图关闭新拦截、`CompileActionPolicy` 排序去重 source MAC。sing-box 的 `go.mod` 还写着前一跳 `a7801199`（API 兼容），这里固定到 tip。模块补丁 26 文件 / 1809 行 |
+| `SING_BOX_COMMIT` | `1674e9f1` `dialer: release OpenVPN egress registrations with their transport` | 276 个 commit：重定基到上游 **v1.15.0-beta.8**（`1525de37 port the inbound and socket lifecycle to sing-box v1.15.0-beta.8`）；eBPF 侧 ownership 重构（cgroupOwner/tcOwner/sharedOwner）、backend snapshots + diagnostics **schema 41**、显式 socket ownership、UDP backlog 限额、流程维护交给 sing-ebpf、策略/进程查询优化。版本升 **`beta.8`**。zip 与该 commit 逐字节一致。补丁 16 文件 / 726 行 |
+| `MODULE_COMMIT` | `a2be5316` `policy: reuse canonical CIDR decisions and size rollback buffers exactly` | 104 文件 / +6346 −4308：带 `!` 的 API 重构（按 backend 分组的公开 API、只有自有资源 ID 才能做运行时检查、单一 selection 快照、归类后的 return 失败）、有界策略迁移（CIDR 峰值与回滚、批量端口 map）、TC 拆分为 load/listener/policy/attachment teardown 文件、FlowMaintenance 单一 worker。sing-box `go.mod` 已指向同一 tip。模块补丁 32 文件 / 1812 行 |
 
 **7.3 兼容不变**：cilium `862b60f` 含 `64d4fa2`“parse and split 7.3 verifier errors”，
 Linux 7.3 的 `Reason:/Suggestion:` 结构化报告能被正确拆分。
@@ -93,6 +93,7 @@ link: github.com/sagernet/sing-box/service/oomkiller: invalid reference to encod
 
 | 固定点 | 内容 |
 | --- | --- |
+| `2b585d0e` / `fd2e10a4` | 2026-12-30：shared bypass flow cache 容量（#33）、TC 初始 bypass CIDR 记账、cgroup invalidate、MAC 去重；版本 beta.6 |
 | `b828824f` / `1b82a411` | 上游大合并（Go 1.26/1.27、MASQUE、HTTP 代理重写），版本升到 `alpha.15`；cilium 提到 `862b60f`（7.3 支持）；模块 2 处冲突（`cgroup_maps.go`、`tc.go`） |
 | `e74cfa22` / `d2983dce` | box 创建失败回滚 self-bypass、跨 box 重试清理；`lifecycle_start.go` 末尾一处冲突（`claimSelfBypass` 与我们的 marker 函数） |
 | `6dc5542f` | 9 个 commit：socket-local 自旁路后端、direct TGID 自旁路、生命周期拆分与诊断。三处结构体冲突已按上游新字段重排；**上游自己实现了「自身早退」**，我们原来的 `owner_tgid` / `is_owner_process()` 已删掉改用 `self_bypass_tgid`（模块补丁 1852 → 1783 行、25 → 24 文件） |
@@ -120,7 +121,7 @@ link: github.com/sagernet/sing-box/service/oomkiller: invalid reference to encod
 `LastRepair` / `DeliveryKind` 和按次统计的 UDP admission 计数（token / peer / recovery）在
 `a7801199` 里都还在，补丁不需要额外接口。
 
-组装结果已实测编译通过：`2b585d0e` + 两份补丁 + `go mod replace ./module`，
+组装结果已实测编译通过：`1674e9f1` + 两份补丁 + `go mod replace ./module`，
 `-tags with_ebpf,with_clash_api,with_quic,with_utls,with_gvisor,with_wireguard,badlinkname`，
 `-ldflags "-checklinkname=0 …"`；`sing-box check` 用带 `bypass_process` / `netkit-l3` /
 `socket_assign` 的配置跑通，非法 `delivery` 与非法 `tcx_position` 仍然被拒。
